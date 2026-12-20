@@ -1,0 +1,22 @@
+-- Half-adjoint coherence of an equivalence's isomorphism, as transport:
+-- carrying back along linv and forward along rinv is the identity.
+from std.Equiv use equiv_to_iso, ◌≃◌
+from std.Path use ap, path_j, refl, subst, subst_refl, sym, sym_refl, ◌∙◌, ◌≡◌
+
+pub fib-transport {ℓ ℓ' κ} :
+    {A : Type ℓ} {B : Type ℓ'} (f : A → B) (F : B → Type κ) (a : A) (u : F (f a))
+    (w : (x : A) × (f x ≡ f a)) (r : ◌≡◌ {A = (x : A) × (f x ≡ f a)} (a, refl) w)
+    → subst F w.1 (subst (λ x. F (f x)) (sym (sym (ap (λ v. v.0) r))) u) ≡ u
+fib-transport {A = A} f F a u w r =
+    path_j (λ w' r'. subst F w'.1 (subst (λ x. F (f x)) (sym (sym (ap (λ v. v.0) r'))) u) ≡ u)
+      (ap (λ s. subst F refl (subst (λ x. F (f x)) s u)) (ap sym sym_refl ∙ sym_refl)
+        ∙ (subst_refl F (subst (λ x. F (f x)) refl u) ∙ subst_refl (λ x. F (f x)) u))
+      r
+
+pub equiv-coh-subst {ℓ ℓ' κ} :
+    {A : Type ℓ} {B : Type ℓ'} (e : A ≃ B) (F : B → Type κ) (a : A) (u : F (e.0 a))
+    → subst F
+        ((equiv_to_iso e).rinv (e.0 a))
+        (subst (λ x. F (e.0 x)) (sym ((equiv_to_iso e).linv a)) u)
+      ≡ u
+equiv-coh-subst e F a u = fib-transport e.0 F a u (e.1 (e.0 a)).0 ((e.1 (e.0 a)).1 (a, refl))

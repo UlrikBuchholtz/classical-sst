@@ -1,0 +1,548 @@
+-- sst.Cat.Universe — the universe 𝒰 of small types with its universal
+-- family El, as a strict point of the displayed classifier at level ℓ + 1.
+-- The supply operation `op : Operation {ℓ + 1}` is a parameter.
+
+from sst.Base.ColimitFacts use Π_precomp-equiv
+from sst.Cat.Displayed use Le, displayed, displayed-laws, half, parity
+from sst.Cat.Level2 use InnerSegal₂, IsComplete
+from sst.Cat.NerveCore use proj-equiv
+from sst.Cat.Simplices use D₁, Fn, G, L, R, SST, Top, lift₁, skel, up
+from sst.Comparison.Equivs use back, subst_equiv, Π_equiv, Σ_over
+from sst.Comparison.Faces use E₁, edge-values, triangle-edges, triangle-vertices
+from sst.Placement.Iteration use M, run
+from sst.Placement.Step use Grades, Laws, advance, assembled
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use start, start_of
+from sst.Tags.Columns use Bits, Checks, Column, Row, Tag, Test, id, ◌∘◌
+from sst.Tags.Fin use Ix, first, next
+from sst.Tags.Finite use by-read, read, reading
+from sst.Tags.Order use tags
+from sst.Tags.Tuples use ordering
+from std.Bool use Bool, Bool-set, false, false≢true, true
+from std.Equiv use
+    Fiber, IsContr, IsEquiv, comp_equiv, comp_iso, contr→contr_path, equiv_to_iso, iso_to_equiv,
+    Π_contr, Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.Logic use Lift
+from std.Nat use suc, zero, ℕ
+from std.Path use Path, PathP, fun_ext, path_j, path_j', refl, subst, subst_refl, sym, ◌∙◌, ◌≡◌
+
+-- ── Tags between propositionally equal shapes
+
+-- Equality of unary numbers as a computed type.
+abbrev pub Same : ℕ → ℕ → Type 0
+Same zero zero = Unit {0}
+Same zero (suc b) = ⊥
+Same (suc a) zero = ⊥
+Same (suc a) (suc b) = Same a b
+
+unfoldable pub cast-bits : (a b : ℕ) → Same a b → Bits b → Bits a
+cast-bits zero zero e v = v
+cast-bits zero (suc b) e v = absurd e
+cast-bits (suc a) zero e v = absurd e
+cast-bits (suc a) (suc b) e v = (v.0, cast-bits a b e v.1)
+
+unfoldable pub cast-row : (a b : ℕ) (e : Same a b) (R : Test) (c : Column) (x : ℕ → Bits b)
+    → Row b R c x
+    → Row a R c λ i. cast-bits a b e (x i)
+unfolding cast-bits
+cast-row zero zero e R c x h = h
+cast-row zero (suc b) e R c x h = absurd e
+cast-row (suc a) zero e R c x h = absurd e
+cast-row (suc a) (suc b) e R c x h = (h.0, cast-row a b e R c (λ i. (x i).1) h.1)
+
+unfoldable pub cast-checks : (a b : ℕ) (e : Same a b) (R : Test) (x : ℕ → Bits b)
+    → Checks b R x
+    → Checks a R λ i. cast-bits a b e (x i)
+unfolding cast-bits
+cast-checks zero zero e R x h = h
+cast-checks zero (suc b) e R x h = absurd e
+cast-checks (suc a) zero e R x h = absurd e
+cast-checks (suc a) (suc b) e R x h = (h.0, cast-row a b e R (λ i. (x i).0) (λ i. (x i).1) h.1,
+    cast-checks a b e R (λ i. (x i).1) h.2)
+
+-- The identity tag between equal shapes; at numerals it is `id` up to η.
+unfoldable pub same-tag : (a b : ℕ) → Same a b → Tag a b
+same-tag a b e = record { bits = cast-bits a b e; tests = λ R x h. cast-checks a b e R x h }
+
+-- The first vertex of a simplex.
+abbrev pub v₀ : (t : ℕ) → Tag zero t
+v₀ zero = id
+v₀ (suc t) = record { bits = λ v. v.0; tests = λ R x h. h.0 }
+
+-- ── Paths and fibres (general lemmas used at the edges)
+
+-- A path over a family of contractible types is unique.
+pub pathp-contr {ℓ ℓ'} : {A : Type ℓ} (B : A → Type ℓ')
+    → ((a : A) → IsContr (B a))
+    → {a a' : A} (p : a ≡ a') (u : B a) (v : B a') → IsContr (PathP (λ i. B (p i)) u v)
+pathp-contr {A = A} B cB {a = a} p =
+    path_j (λ a' q. (u : B a) (v : B a') → IsContr (PathP (λ i. B (q i)) u v))
+      (λ u v. contr→contr_path (cB a) u v) p
+
+-- Paths in a Σ-type with contractible fibres are paths of first components.
+unfoldable pub path-fst-equiv {ℓ ℓ'} : {A : Type ℓ} (B : A → Type ℓ')
+    → ((a : A) → IsContr (B a))
+    → (u v : (a : A) × B a) → (u ≡ v) ≃ (u.0 ≡ v.0)
+path-fst-equiv B cB u v = iso_to_equiv record {
+  fun = λ e i. (e i).0;
+  inv = λ p i. (p i, (pathp-contr B cB p u.1 v.1).0 i);
+  rinv = λ p. refl;
+  linv = λ e j i. ((e i).0, sym ((pathp-contr B cB (λ k. (e k).0) u.1 v.1).1 λ k. (e k).1) j i);
+}
+
+-- The fibre of the first projection over y is the fibre of the family.
+unfoldable pub fiber-fst {ℓ ℓ'} :
+    {Y : Type ℓ} (D : Y → Type ℓ') (y : Y) → ((x : (y' : Y) × D y') × (x.0 ≡ y)) ≃ D y
+fiber-fst D y = iso_to_equiv record {
+  fun = λ z. subst D z.1 z.0.1;
+  inv = λ d. ((y, d), refl);
+  rinv = λ d. subst_refl D d;
+  linv = λ z.
+      path_j'
+        (λ y' q.
+          (d : D y')
+          → Path ((x : (y'' : _) × D y'') × (x.0 ≡ y)) ((y, subst D q d), refl) ((y', d), q))
+        (λ d i. ((y, subst_refl D d i), refl)) z.1 z.0.1;
+}
+
+-- A mask with an inhabited decoration: reindexing at refl retains the
+-- whole dependent section, even if its type depends on the decoration.
+unfoldable pub at-refl {ℓ} : {T : Type 0} (P : T × (true ≡ true) → Type ℓ)
+    → ((s : T × (true ≡ true)) → P s) ≃ ((t : T) → P (t, refl))
+at-refl {T = T} P = (λ f t. f (t, refl),
+    Π_precomp-equiv P (
+      iso_to_equiv {A = T} record {
+        fun = λ t. (t, refl);
+        inv = λ s. s.0;
+        rinv = λ s i. (s.0, Bool-set true true refl s.1 i);
+        linv = λ t. refl;
+      }))
+
+-- ── Parity
+
+abbrev pub Odd : ℕ → Type 0
+Odd zero = ⊥
+Odd (suc zero) = Unit {0}
+Odd (suc (suc n)) = Odd n
+
+unfoldable pub half-same : (a : ℕ) → Odd a → Same (half (suc a)) (half (suc (suc a)))
+half-same zero w = absurd w
+half-same (suc zero) w = tt
+half-same (suc (suc a)) w = half-same a w
+
+unfoldable pub le-odd : (a : ℕ) → Odd a → Le (parity (suc a)) (parity (suc (suc a)))
+le-odd zero w = absurd w
+le-odd (suc zero) w = refl
+le-odd (suc (suc a)) w = le-odd a w
+
+unfoldable pub le-true : (j : ℕ) → Odd j → Le true (parity j)
+le-true zero w = absurd w
+le-true (suc zero) w = refl
+le-true (suc (suc j)) w = le-true j w
+
+-- The run of the displayed classifier at level ℓ + 1.
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  abbrev pub 𝔾 : Grades
+  𝔾 = displayed λ n. suc n
+
+  abbrev pub law : Laws 𝔾
+  law = displayed-laws λ n. suc n
+
+  abbrev pub up' : ℕ → ℕ → ℕ
+  up' = up op 𝔾 law
+
+  pub odd-up₂ : (n a : ℕ) → Odd (up' a n) → Odd (up' (suc (suc a)) n)
+  unfolding up
+  odd-up₂ zero a w = w
+  odd-up₂ (suc n) a w = odd-up₂ n (suc a) w
+
+  -- The mask ([k], 0) → ([k], 1) at an odd grade a of stage 0.
+  abbrev pub base-mask : (a : ℕ) → Odd a → 𝔾.T a (suc a)
+  base-mask a w = (same-tag _ _ (half-same a w), le-odd a w)
+
+  -- The same mask at stage n, for odd a + n.
+  unfoldable pub mask : (n a : ℕ) → Odd (up' a n) → (G op 𝔾 law n).T a (suc a)
+  unfolding run up
+  mask zero a w = base-mask a w
+  mask (suc n) a w = mask n (suc a) w
+
+  -- The elements of a boundary c at an odd stage n: a row-one list x (the
+  -- boundary with its display) whose restriction along the mask
+  -- ([k], 0) → ([k], 1) is c. A strict function of c, by the fibre.
+  abbrev pub Lb : (n : ℕ) → Odd (up' zero n) → (X : Fn op 𝔾 law n) → M op 𝔾 law n X → Type (ℓ + 1)
+  Lb n w X c = (x : L op 𝔾 law n X (suc zero)) × (R op 𝔾 law n X (mask n zero w) x ≡ c)
+
+  -- Transport along Simplices.skel-face, by the same recursion, so that it
+  -- is the identity at every numeral (no transport along refl).
+  unfoldable pub along-skel :
+      (n : ℕ) (X : Fn op 𝔾 law (suc n)) {d m : ℕ}
+      (P : L op 𝔾 law (suc zero) (D₁ op 𝔾 law n X) (up' d n) → Type (ℓ + 1))
+      (s : (G op 𝔾 law (suc n)).T d m) (x : L op 𝔾 law (suc n) X m)
+      → P (R op 𝔾 law (suc zero) (D₁ op 𝔾 law n X) (lift₁ op 𝔾 law n s) (skel op 𝔾 law n X m x))
+      → P (skel op 𝔾 law n X d (R op 𝔾 law (suc n) X s x))
+  unfolding run advance assembled up D₁ lift₁ skel
+  along-skel zero X P s x p = p
+  along-skel (suc n) X P s u p = along-skel n X.0 P s u.0 p
+
+  -- The universe at the base grade of stage suc n (odd: w), over X.
+  mod _ (n : ℕ) (w : Odd (up' zero (suc n))) (X : Fn op 𝔾 law (suc n)) where
+    abbrev pub t₀ : (G op 𝔾 law (suc n)).T zero (suc zero)
+    t₀ = mask (suc n) zero w
+
+    -- The display at vertex 0 of a boundary c: El₀ at its first vertex.
+    unfoldable pub Cc : M op 𝔾 law (suc n) X → Type (ℓ + 1)
+    unfolding run start_of start advance assembled
+    Cc c = (D₁ op 𝔾 law n X).1 λ v. (skel op 𝔾 law n X zero c).0 (v₀ _ ∘ v)
+
+    -- The vertex-0 mask of the display row: ([0], 1) → ([k], 1).
+    unfoldable pub l₀ : 𝔾.T zero (suc (up' (suc zero) n))
+    unfolding up run
+    l₀ = ((lift₁ op 𝔾 law n t₀).0 ∘ v₀ _, le-true (up' (suc zero) n) w)
+
+    -- The vertex-0 read of a row-one list (the iterated projection to
+    -- the display row of stage 1).
+    unfoldable pub read₀ : (x : L op 𝔾 law (suc n) X (suc zero)) → Cc (R op 𝔾 law (suc n) X t₀ x)
+    unfolding run start_of start advance assembled Cc l₀
+    read₀ x =
+        along-skel n X (λ y. (D₁ op 𝔾 law n X).1 λ v. y.0 (v₀ _ ∘ v)) t₀ x
+          ((skel op 𝔾 law n X (suc zero) x).1 l₀)
+
+    -- A family over the boundary’s elements,
+    -- functional from vertex 0.
+    abbrev pub 𝒰fam : M op 𝔾 law (suc n) X → Type (ℓ + 1)
+    𝒰fam c =
+        (Rr : Lb (suc n) w X c → Type ℓ) × IsEquiv
+          λ (z : (l : Lb (suc n) w X c) × Rr l). subst Cc z.0.1 (read₀ z.0.0)
+
+  -- El at the display grade of stage suc n (n odd: w), over a base family
+  -- E whose values give families on the boundary's elements (ρ): the lift
+  -- of the family's value at the element (x, refl).
+  abbrev pub Elfam :
+      (n : ℕ) (w : Odd (up' zero n)) (X : Fn op 𝔾 law n) (E : M op 𝔾 law n X → Type (ℓ + 1))
+      → ((c : M op 𝔾 law n X) → E c → Lb n w X c → Type ℓ)
+      → unfold run in M op 𝔾 law (suc n) (X, E) → Type (ℓ + 1)
+  unfolding run advance assembled
+  Elfam n w X E ρ z =
+      Lift {ℓ, ℓ + 1} (ρ (R op 𝔾 law n X (mask n zero w) z.0) (z.1 (mask n zero w)) (z.0, refl))
+
+  -- El on vertices: a vertex A : U has the elements of A.
+  abbrev pub El₀ : unfold run in M op 𝔾 law zero (Type ℓ) → Type (ℓ + 1)
+  unfolding run start_of start
+  El₀ b = Lift {ℓ, ℓ + 1} (b id)
+
+  -- What the next step needs: at an odd stage (false) the parity, at an
+  -- even stage (true) the parity below and the families of the last
+  -- family's values.
+  abbrev pub phase : (n : ℕ) → Fn op 𝔾 law (suc n) → Bool → Type (ℓ + 1)
+  unfolding run
+  phase n X false = Lift {0, ℓ + 1} (Odd (up' zero (suc n)))
+  phase n X true = (w : Odd (up' zero n)) × ((c : M op 𝔾 law n X.0) → X.1 c → Lb n w X.0 c → Type ℓ)
+
+  -- The next family: 𝒰 at a base grade, El at a display grade.
+  abbrev pub fam : (n : ℕ) (X : Fn op 𝔾 law (suc n)) (b : Bool)
+      → phase n X b
+      → M op 𝔾 law (suc n) X
+      → Type (ℓ + 1)
+  unfolding run
+  fam n X false p = 𝒰fam n p.lower X
+  fam n X true p = Elfam n p.0 X.0 X.1 p.1
+
+  abbrev pub next-phase : (n : ℕ) (X : Fn op 𝔾 law (suc n)) (b : Bool) (p : phase n X b)
+      → unfold run in (b' : Bool) × phase (suc n) (X, fam n X b p) b'
+  unfolding run up
+  next-phase n X false p = (true, (p.lower, λ c e. e.0))
+  next-phase n X true p = (false, record { lower = odd-up₂ n zero p.0 })
+
+  abbrev pub Q : ℕ → Type (ℓ + 2)
+  Q n = (X : Fn op 𝔾 law (suc n)) × (b : Bool) × phase n X b
+
+  -- One step: the point part is (X, fam), whatever the phase, so the drop
+  -- is the first projection by conversion.
+  abbrev pub step : (n : ℕ) → Q n → Q (suc n)
+  unfolding run
+  step n q = ((q.0, fam n q.0 q.1 q.2), (next-phase n q.0 q.1 q.2).0, (next-phase n q.0 q.1 q.2).1)
+
+  unfoldable pub qs : (n : ℕ) → Q n
+  unfolding run up
+  qs zero = ((Type ℓ, El₀), false, record { lower = tt })
+  qs (suc n) = step n (qs n)
+
+  -- 𝒰 with El: a point of every classifier of the displayed run.
+  unfoldable pub universe : (n : ℕ) → Fn op 𝔾 law n
+  unfolding run
+  universe zero = Type ℓ
+  universe (suc n) = (qs n).0
+
+  pub universe-drop : (n : ℕ) → unfold run in (universe (suc n)).0 ≡ universe n
+  unfolding run qs universe
+  universe-drop zero = refl
+  universe-drop (suc n) = refl
+
+  -- As an SST with reflexive links.
+  pub universe-sst : SST op 𝔾 law
+  unfolding run
+  universe-sst = (universe, universe-drop)
+
+  -- ── Sanity checks at low heights
+
+  -- The vertices of 𝒰 are the small types.
+  pub vertices : unfold run in universe zero ≡ Type ℓ
+  unfolding run universe
+  vertices = refl
+
+  -- El over a vertex A has the elements of A (up to Lift).
+  pub El-vertex :
+      unfold run start_of start universe qs in
+      (A : Type ℓ) → (universe (suc zero)).1 (λ _. A) ≡ Lift {ℓ, ℓ + 1} A
+  unfolding run start_of start universe qs
+  El-vertex A = refl
+
+  -- The edges of 𝒰 over a boundary c (a pair of vertices): families on the
+  -- elements of c (Lb: a display at both ends, restricting to c), whose
+  -- total maps to the elements of vertex 0 by an equivalence.
+  pub edges :
+      unfold run start_of start advance assembled universe qs in
+      (c : M op 𝔾 law (suc zero) (Type ℓ, El₀))
+      → (universe (suc (suc zero))).1 c ≡ (
+          (Rr : Lb (suc zero) tt (Type ℓ, El₀) c → Type ℓ) × IsEquiv
+            λ (z : (l : Lb (suc zero) tt (Type ℓ, El₀) c) × Rr l).
+              subst (Cc zero tt (Type ℓ, El₀)) z.0.1 (read₀ zero tt (Type ℓ, El₀) z.0.0))
+  unfolding run start_of start advance assembled universe qs up
+  edges c = refl
+
+  -- At edges the vertex-0 read is evaluation of the display at vertex 0,
+  -- and its target is El₀ at vertex 0, both by conversion.
+  pub read-edge :
+      unfold run start_of start advance assembled up Cc skel D₁ mask same-tag cast-bits cast-checks
+        cast-row in
+      (x : L op 𝔾 law (suc zero) (Type ℓ, El₀) (suc zero))
+      → read₀ zero tt (Type ℓ, El₀) x ≡ x.1 (v₀ (suc zero), refl)
+  unfolding run start_of start advance assembled read₀ along-skel skel D₁ l₀ lift₁ up mask same-tag
+      cast-bits cast-checks cast-row le-true
+  read-edge x = refl
+
+  pub Cc-edge :
+      unfold run start_of start advance assembled up in
+      (c : M op 𝔾 law (suc zero) (Type ℓ, El₀))
+      → Cc zero tt (Type ℓ, El₀) c ≡ Lift {ℓ, ℓ + 1} (c.0 (v₀ (suc zero)))
+  unfolding run start_of start advance assembled Cc skel D₁
+  Cc-edge c = refl
+
+  -- The displays at both ends of a pair of vertices.
+  abbrev pub Dsp : (Tag zero (suc zero) → Type ℓ) → Type (ℓ + 1)
+  unfolding run start_of start
+  Dsp y = (t : Tag zero (suc zero) × (true ≡ true)) → El₀ λ v. y (t.0 ∘ v)
+
+  -- The (empty) display part of an edge boundary.
+  abbrev pub Dsp₀ : (Tag zero (suc zero) → Type ℓ) → Type (ℓ + 1)
+  unfolding run start_of start
+  Dsp₀ y = (t : Tag zero (suc zero) × (false ≡ true)) → El₀ λ v. y (t.0 ∘ v)
+
+  -- The elements of an edge boundary c are the displays at its two ends:
+  -- Lb c ≃ El₀ (c at vertex 0) × El₀ (c at vertex 1), as a Π over the two
+  -- vertex masks.
+  pub edge-elements :
+      unfold run start_of start advance assembled up in
+      (c : M op 𝔾 law (suc zero) (Type ℓ, El₀)) → Lb (suc zero) tt (Type ℓ, El₀) c ≃ Dsp c.0
+  unfolding run start_of start advance assembled up mask same-tag cast-bits cast-checks cast-row
+  edge-elements c =
+      comp_equiv
+        (Σ_cong_equiv_snd λ x.
+          path-fst-equiv Dsp₀ (λ y. Π_contr λ t. absurd (false≢true t.1))
+            (R op 𝔾 law (suc zero) (Type ℓ, El₀) {d = zero} {m = suc zero} (mask (suc zero) zero tt)
+              x)
+            c)
+        (fiber-fst Dsp c.0)
+
+  -- A display read at its own boundary. The fibre path is refl, but
+  -- the forward map of fiber-fst still transports the display.
+  pub edge-elements-refl :
+      unfold run start_of start advance assembled up mask same-tag cast-bits cast-checks cast-row in
+      (x : L op 𝔾 law 1 (Type ℓ, El₀) 1)
+      → (edge-elements (R op 𝔾 law 1 (Type ℓ, El₀) {d = 0} {m = 1} (mask 1 0 tt) x)).0 (x, refl)
+        ≡ x.1
+  unfolding run start_of start advance assembled up mask same-tag cast-bits cast-checks cast-row
+      edge-elements Σ_cong_equiv_snd path-fst-equiv fiber-fst comp_iso
+  edge-elements-refl x = subst_refl Dsp {x = x.0} x.1
+
+  -- Under edge-elements the vertex-0 read is evaluation at vertex 0: the
+  -- edges of 𝒰 over c are the families R over El₀(c₀) × El₀(c₁) whose
+  -- total projects to El₀(c₀) by an equivalence (functional relations).
+  pub edge-read :
+      unfold run start_of start advance assembled up Cc skel D₁ in
+      (c : M op 𝔾 law (suc zero) (Type ℓ, El₀)) (l : Lb (suc zero) tt (Type ℓ, El₀) c)
+      → subst (Cc zero tt (Type ℓ, El₀)) l.1 (read₀ zero tt (Type ℓ, El₀) l.0)
+        ≡ (edge-elements c).0 l (v₀ (suc zero), refl)
+  unfolding run start_of start advance assembled up Cc skel D₁ mask same-tag cast-bits cast-checks
+      cast-row edge-elements Σ_cong_equiv_snd path-fst-equiv fiber-fst comp_iso
+  edge-read c l =
+      path_j
+        (λ c' q.
+          subst (Cc zero tt (Type ℓ, El₀)) q (read₀ zero tt (Type ℓ, El₀) l.0)
+          ≡ subst Dsp (λ i. (q i).0) l.0.1 (v₀ (suc zero), refl))
+        (subst_refl (Cc zero tt (Type ℓ, El₀))
+            {x = R op 𝔾 law (suc zero) (Type ℓ, El₀) {d = zero} {m = suc zero}
+              (mask (suc zero) zero tt) l.0}
+            (read₀ zero tt (Type ℓ, El₀) l.0)
+          ∙ read-edge l.0
+          ∙ sym λ i. subst_refl Dsp {x = l.0.0} l.0.1 i (v₀ (suc zero), refl))
+        l.1
+
+  -- ── The level-2 data of 𝒰, for sst.Cat.Level2
+
+  -- 𝒰's edges over a vertex list y : Tag 0 1 → U (the display part of an
+  -- edge boundary is over an empty mask type).
+  abbrev pub 𝒰₁ : (Tag zero (suc zero) → Type ℓ) → Type (ℓ + 1)
+  unfolding run start_of start advance assembled up
+  𝒰₁ y = 𝒰fam zero tt (Type ℓ, El₀) (y, λ t. absurd (false≢true t.1))
+
+  -- A₀, A₁: small types, and 𝒰's edges between A and B.
+  abbrev pub A₀ : Type (ℓ + 1)
+  A₀ = Type ℓ
+
+  abbrev pub A₁ : A₀ → A₀ → Type (ℓ + 1)
+  A₁ A B = E₁ (Type ℓ) 𝒰₁ (A, B)
+
+  -- The triangles of 𝒰 (2-simplices: the total at stage 4).
+  abbrev pub Tri : Type (ℓ + 1)
+  Tri = Top op 𝔾 law (suc (suc (suc (suc zero)))) (universe (suc (suc (suc (suc zero)))))
+
+  -- The restricted boundary and the plain vertex list differ only on
+  -- the empty display part. The path is constant on the vertices.
+  unfoldable pub tri-edge-path :
+      unfold run start_of start advance assembled up in
+      (x : L op 𝔾 law (suc zero) (Type ℓ, El₀) (suc (suc zero)))
+      (t : Tag (suc zero) (suc (suc zero)))
+      → R op 𝔾 law (suc zero) (Type ℓ, El₀) {d = zero} {m = suc (suc zero)} (t, refl) x
+        ≡ (λ v. x.0 (t ∘ v), λ s. absurd (false≢true s.1))
+  unfolding run start_of start advance assembled up
+  tri-edge-path x t i = (λ v. x.0 (t ∘ v),
+      fun_ext
+        {f = (R op 𝔾 law (suc zero) (Type ℓ, El₀) {d = zero} {m = suc (suc zero)} (t, refl) x).1}
+        {g = λ s. absurd (false≢true s.1)} (λ s. absurd (false≢true s.1)) i)
+
+  -- An edge value of a triangle, moved along this path.
+  unfoldable pub tri-edge :
+      unfold run start_of start advance assembled up in
+      (x : L op 𝔾 law (suc zero) (Type ℓ, El₀) (suc (suc zero)))
+      (t : Tag (suc zero) (suc (suc zero)))
+      → 𝒰fam zero tt
+          (Type ℓ, El₀)
+          (R op 𝔾 law (suc zero) (Type ℓ, El₀) {d = zero} {m = suc (suc zero)} (t, refl) x)
+      → 𝒰₁ λ v. x.0 (t ∘ v)
+  unfolding run start_of start advance assembled up
+  tri-edge x t = subst (𝒰fam zero tt (Type ℓ, El₀)) (tri-edge-path x t)
+
+  -- The matching object before the triangle family, and the same data
+  -- in the order 01, 02, 12.
+  abbrev pub TriBase : Type (ℓ + 1)
+  TriBase = M op 𝔾 law (suc (suc (suc zero))) (universe (suc (suc (suc zero))))
+
+  abbrev pub TriBoundary : Type (ℓ + 1)
+  TriBoundary = (v : A₀ × (A₀ × A₀)) × triangle-edges (Type ℓ) 𝒰₁ v
+
+  abbrev pub 𝒰₂ : TriBase → Type (ℓ + 1)
+  unfolding run universe qs
+  𝒰₂ = (universe (suc (suc (suc (suc zero))))).1
+
+  -- Before transport along the fibre path the first read is literal.
+  pub read-triangle :
+      unfold run start_of start advance assembled universe qs up Cc skel D₁ mask same-tag cast-bits
+        cast-checks cast-row le-odd in
+      (x : L op 𝔾 law 3 (universe 3) 1) → read₀ 2 tt (universe 3) x ≡ x.0.0.1 (v₀ 2, refl)
+  unfolding run start_of start advance assembled universe qs up Cc skel D₁ mask same-tag cast-bits
+      cast-checks cast-row le-odd read₀ along-skel l₀ lift₁ le-true
+  read-triangle x = refl
+
+  -- Forget the empty display at edges. At vertices we likewise forget
+  -- the display, and over each vertex list we evaluate the decorated edge
+  -- masks at refl, move the edge values and put them in order.
+  unfoldable ordered-base : TriBase ≃ TriBoundary
+  unfolding run start_of start advance assembled up universe qs comp_iso
+  ordered-base =
+      comp_equiv (λ c. c.0, proj-equiv λ u. Π_contr λ t. absurd (false≢true t.1))
+        (Σ_over (triangle-edges (Type ℓ) 𝒰₁)
+          (comp_equiv (λ x. x.0, proj-equiv λ v. Π_contr λ t. absurd (false≢true t.1))
+            (triangle-vertices (Type ℓ) 𝒰₁))
+          λ x.
+            comp_equiv
+              (at-refl λ s.
+                𝒰fam zero tt (Type ℓ, El₀)
+                  (R op 𝔾 law (suc zero) (Type ℓ, El₀) {d = zero} {m = suc (suc zero)} s x))
+              (comp_equiv
+                (Π_equiv λ t. subst_equiv (𝒰fam zero tt (Type ℓ, El₀)) (tri-edge-path x t))
+                (edge-values (Type ℓ) 𝒰₁ x.0)))
+
+  -- Expose the forward map without requiring clients to unfold the
+  -- composition of equivalences or the transport inside tri-edge.
+  unfoldable pub tb : TriBase ≃ TriBoundary
+  unfolding run start_of start advance assembled up universe qs ordered-base comp_iso Σ_over
+      Σ_cong_equiv_fst Σ_cong_equiv_snd at-refl Π_equiv subst_equiv tri-edge
+  tb =
+      (λ c. ((triangle-vertices (Type ℓ) 𝒰₁).0 c.0.0.0,
+          (edge-values (Type ℓ) 𝒰₁ c.0.0.0).0 λ t. tri-edge c.0.0 t (c.0.1 (t, refl))),
+        ordered-base.1)
+
+  pub tb-fwd :
+      unfold run start_of start advance assembled up universe qs in
+      (c : TriBase)
+      → tb.0 c ≡ ((triangle-vertices (Type ℓ) 𝒰₁).0 c.0.0.0,
+          (edge-values (Type ℓ) 𝒰₁ c.0.0.0).0 λ t. tri-edge c.0.0 t (c.0.1 (t, refl)))
+  unfolding run start_of start advance assembled up universe qs tb
+  tb-fwd c = refl
+
+  -- The boundary of a triangle: three vertices and three edges, in the
+  -- order of sst.Target.B₂ (01, 02, 12).
+  pub tri-boundary : Tri → TriBoundary
+  unfolding run start_of start advance assembled up universe qs Top
+  tri-boundary σ = ((triangle-vertices (Type ℓ) 𝒰₁).0 σ.0.0.0.0,
+      (edge-values (Type ℓ) 𝒰₁ σ.0.0.0.0).0 λ t. tri-edge σ.0.0.0 t (σ.0.0.1 (t, refl)))
+
+  pub tri-boundary-fwd : unfold run universe qs Top in (σ : Tri) → tri-boundary σ ≡ tb.0 σ.0
+  unfolding run universe qs Top tri-boundary tb
+  tri-boundary-fwd σ = refl
+
+  -- Over β the filler is the actual stage-3 family at tb⁻¹ β. Reindex
+  -- the total space first, so the resulting fibre is over a projection.
+  pub tri-fiber : (β : TriBoundary) → Fiber tri-boundary β ≃ 𝒰₂ ((equiv_to_iso tb).inv β)
+  unfolding run universe qs Top tri-boundary tb Σ_over Σ_cong_equiv_snd Σ_cong_equiv_fst comp_iso
+  tri-fiber β =
+      comp_equiv
+        (Σ_cong_equiv_fst (λ w. w.0 ≡ β)
+          (Σ_over (λ b. 𝒰₂ ((equiv_to_iso tb).inv b)) tb (back tb 𝒰₂)))
+        (fiber-fst (λ b. 𝒰₂ ((equiv_to_iso tb).inv b)) β)
+
+  pub tri-fiber-at : (c : TriBase) → Fiber tri-boundary (tb.0 c) ≃ 𝒰₂ c
+  tri-fiber-at c = comp_equiv (tri-fiber (tb.0 c)) (subst_equiv 𝒰₂ ((equiv_to_iso tb).linv c))
+
+  -- Thus it suffices to compare the fillers at a variable c. No inverse
+  -- of the ordering equivalence needs to compute.
+  pub tri-reduce : (D : TriBoundary → Type (ℓ + 1))
+      → ((c : TriBase) → 𝒰₂ c ≃ D (tb.0 c))
+      → (β : TriBoundary) → Fiber tri-boundary β ≃ D β
+  tri-reduce D e β =
+      comp_equiv (tri-fiber β)
+        (comp_equiv (e ((equiv_to_iso tb).inv β)) (subst_equiv D ((equiv_to_iso tb).rinv β)))
+
+  -- A₂: the triangles with a given boundary.
+  abbrev pub A₂ : (x y z : A₀) → A₁ x y → A₁ x z → A₁ y z → Type (ℓ + 1)
+  A₂ x y z f h g = Fiber tri-boundary ((x, (y, z)), (f, (h, g)))
+
+  -- Completeness of 𝒰 (CK Def 5.5) and the inner Segal condition at
+  -- height 2 (CK Def 3.5(2)), proved via UniverseProps and UniverseTriangles.
+  abbrev pub UniverseComplete : Type (ℓ + 1)
+  UniverseComplete = IsComplete A₀ A₁ A₂
+
+  abbrev pub UniverseSegal₂ : Type (ℓ + 1)
+  UniverseSegal₂ = InnerSegal₂ A₀ A₁ A₂
+
+-- v₀ is the first vertex in the order of sst.Tags.Order (so the vertex-0
+-- read of an edge reads its source, as in Comparison.Faces.vertices₁).
+pub v₀-first : unfold ordering in v₀ (suc zero) ≡ (tags zero (suc zero)).1.fun first
+unfolding ordering reading
+v₀-first = by-read _ _ go
+  where
+    go : (j : Ix zero)
+        → unfold ordering in read (v₀ (suc zero)) j ≡ read ((tags zero (suc zero)).1.fun first) j
+    go first = refl
+    go (next x) = elim x [ ]

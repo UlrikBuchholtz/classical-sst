@@ -1,0 +1,46 @@
+-- The complete semi-Segal universe on the Columns SST. The level-2
+-- comparison transports the edge and triangle interpretations together.
+
+from sst.Cat.Columns use universe-sst
+from sst.Cat.ColumnsHorns use to-columns
+from sst.Cat.ColumnsLevel2 use Data, actual, comparison, completeness, seg₀
+from sst.Cat.DisplayReads use first-reads
+from sst.Cat.DisplayTransfer use contractions
+from sst.Cat.HigherHom use hom-not-set
+from sst.Cat.Horn use semi-segal
+from sst.Cat.Segal use Cat∞, IsComplete, IsSemiSegal, seg
+from sst.Cat.UniverseHorns use horns
+from sst.Cat.UniverseProps use Fun₁, Fun₂, edge-equiv, universe-complete, universe-segal
+from sst.Cat.UniverseTriangles use triangles
+from sst.Placement.Iteration use run
+from sst.Placement.Supply use Operation
+from std.Equiv use IsEquiv, ◌≃◌
+from std.Path use subst
+
+abbrev pub Interpretation {ℓ} : Data {ℓ} → Type (ℓ + 1)
+Interpretation D =
+    (e : (A B : Type ℓ) → D.0 A B ≃ Fun₁ A B) × ((A B C : Type ℓ) (f : D.0 A B) (h : D.0 A C)
+        (g : D.0 B C)
+      → D.1 A B C f h g ≃ Fun₂ A B C ((e A B).0 f) ((e A C).0 h) ((e B C).0 g))
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  pub low : Interpretation (actual op)
+  low = subst Interpretation (comparison op) (edge-equiv op, triangles op)
+
+  pub complete : IsComplete op (universe-sst op)
+  complete = completeness op (universe-complete op (triangles op))
+
+  pub segal₂ : unfold run in IsEquiv (seg op 0 ((universe-sst op).0 2))
+  unfolding run
+  segal₂ = seg₀ op (universe-segal op (triangles op))
+
+  -- Transfer the fresh horn opposite 1 and apply the décalage criterion.
+  pub all-heights : IsSemiSegal op (universe-sst op)
+  all-heights =
+      semi-segal op (universe-sst op) (to-columns op (horns op (first-reads op) (contractions op)))
+
+  unfoldable pub category : Cat∞ op
+  category = (universe-sst op, all-heights, complete)
+
+pub higher-hom : (op : Operation {2}) → IsSet ((actual op).0 (Unit {1}) (Type 0)) → ⊥
+higher-hom op = subst (λ D. IsSet (D.0 (Unit {1}) (Type 0)) → ⊥) (comparison op) (hom-not-set op)

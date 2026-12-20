@@ -1,0 +1,195 @@
+-- sst.Cat.DisplayEdges — the edge cases of the display horn induction.
+-- At vertex 0 we retain all outgoing edges. At vertex 1 we retain
+-- edge 01 and the outgoing edges of 1 in the tail.
+
+from sst.Cat.DisplayElements use Elements, Row, face, restrict
+from sst.Cat.DisplayMasks use Addr, dim, here
+from sst.Cat.DisplayPairs use extend, pair-contr
+from sst.Cat.DisplayProjection use Vertices, vertices
+from sst.Cat.DisplaySmall use Relation, at, initial, read
+from sst.Cat.DisplayTags use Keep, keep
+from sst.Cat.FirstReads use comparison
+from sst.Cat.HornRows use Fill, forget, recover, unique-from
+from sst.Cat.Level2 use equiv-contr⁻
+from sst.Cat.Segal use ν₀, ν₁
+from sst.Cat.Splits use dz, restrict-vertex, tag-diag, Π-sum
+from sst.Cat.Universe use v₀
+from sst.Comparison.Equivs use ×_equiv, Π_equiv, Σ_over
+from sst.Placement.Supply use Operation
+from sst.Tags.Columns use Tag, id, ◌∘◌
+from sst.Tags.Sections use sections
+from std.Bool use Bool, false, true
+from std.Equiv use
+    IsContr, IsEquiv, comp_equiv, comp_iso, equiv_to_iso, id_equiv, inv_equiv, iso_to_equiv,
+    Σ_cong_equiv_fst, Σ_cong_equiv_snd, Σ_contr, ◌≃◌
+from std.Logic use Lift, inl, inr
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub I : Bool → ℕ → Type 0
+I i m = Keep i zero m
+
+abbrev pub tag : (i : Bool) (m : ℕ) → I i m → Tag 1 (suc (suc m))
+tag i m = keep i zero m
+
+-- The endpoints are now coordinates. Contract simultaneously over
+-- all targets; in the second case, retain the source of the tail
+-- until we contract it with the display of edge 01.
+all-pairs {ℓ} : {J : Type 0} {P : J → Type ℓ} (R : (k : J) → P k → Type ℓ)
+    → ((k : J) → IsContr ((b : P k) × R k b))
+    → IsContr ((f : (k : J) → P k) × ((k : J) → R k (f k)))
+all-pairs {P = P} R c =
+    extend P P (λ k. id_equiv (P k)) R (λ f k. R k (f k)) c λ f k. id_equiv (R k (f k))
+
+chain {ℓ} :
+    {J : Type 0} {B T : Type ℓ} {P : J → Type ℓ} (s : T ≃ (B × ((k : J) → P k))) (X : B → Type ℓ)
+    (Y : (k : J) → B → P k → Type ℓ)
+    → IsContr ((b : B) × X b)
+    → ((k : J) (b : B) → IsContr ((d : P k) × Y k b d))
+    → IsContr ((t : T) × (X (s.0 t).0 × ((k : J) → Y k (s.0 t).0 ((s.0 t).1 k))))
+chain {J = J} {P = P} s X Y c h =
+    equiv-contr⁻
+      (comp_equiv (Σ_cong_equiv_fst (λ t. X t.0 × ((k : J) → Y k t.0 (t.1 k))) s) (
+        iso_to_equiv record {
+          fun = λ u. ((u.0.0, u.1.0), (u.0.1, u.1.1));
+          inv = λ u. ((u.0.0, u.1.0), (u.0.1, u.1.1));
+          linv = λ _. refl;
+          rinv = λ _. refl;
+        }))
+      (Σ_contr {B = λ u. (f : (k : J) → P k) × ((k : J) → Y k u.0 (f k))} c
+        λ u. all-pairs (λ k. Y k u.0) λ k. h k u.0)
+
+star {ℓ} :
+    (i : Bool) (m : ℕ) (V : Tag zero (suc (suc m)) → Type ℓ)
+    (R : (k : I i m) → V (tag i m k ∘ v₀ 1) → V (tag i m k ∘ ν₁) → Type ℓ)
+    → ((k : I i m) (a : V (tag i m k ∘ v₀ 1)) → IsContr ((b : V (tag i m k ∘ ν₁)) × R k a b))
+    → IsEquiv
+        λ (u : (f : (t : Tag zero (suc (suc m))) → V t) × ((k : I i m)
+              → R k (f (tag i m k ∘ v₀ 1)) (f (tag i m k ∘ ν₁)))).
+          u.0 (v₀ (suc (suc m)))
+unfolding comp_iso
+star false m V R c =
+    let e = iso_to_equiv (restrict-vertex (suc m) V) in
+    let D = λ (a : V (ν₀ (suc m))) (f : (k : Tag zero (suc m)) → V (dz (suc m) ∘ k)).
+      (k : Tag zero (suc m)) → R k a (f k) in
+    let Y = λ (f : (t : Tag zero (suc (suc m))) → V t). D (e.0 f).0 (e.0 f).1 in
+    forget e Y (unique-from e Y D (λ f. id_equiv (Y f)) λ a. all-pairs (λ k. R k a) λ k. c k a)
+star true m V R c =
+    let e = iso_to_equiv (restrict-vertex (suc m) V) in
+    let s = iso_to_equiv (restrict-vertex m λ k. V (dz (suc m) ∘ k)) in
+    let D = λ (a : V (ν₀ (suc m))) (f : (k : Tag zero (suc m)) → V (dz (suc m) ∘ k)).
+      R (inl tt) a (s.0 f).0 × ((k : Tag zero m) → R (inr k) (s.0 f).0 ((s.0 f).1 k)) in
+    let Y = λ (f : (t : Tag zero (suc (suc m))) → V t) (k : I true m).
+      R k (f (tag true m k ∘ v₀ 1)) (f (tag true m k ∘ ν₁)) in
+    let Z = λ (f : (t : Tag zero (suc (suc m))) → V t). (k : I true m) → Y f k in
+    forget e Z (
+      unique-from e Z D
+        (λ f. comp_equiv (iso_to_equiv (Π-sum (Y f))) (
+          iso_to_equiv record {
+            fun = λ u. (u.0 tt, u.1);
+            inv = λ u. (λ _. u.0, u.1);
+            linv = λ _. refl;
+            rinv = λ _. refl;
+          }))
+        λ a. chain s (R (inl tt) a) (λ k. R (inr k)) (c (inl tt) a) λ k. c (inr k))
+
+-- On an edge, restrict-vertex leaves a product over Tag 0 0.
+-- Evaluating it at id makes both coordinates compute.
+last {ℓ} : (P : Tag zero zero → Type ℓ) → IsEquiv λ (f : (t : Tag zero zero) → P t). f id
+unfolding comp_iso
+last P =
+    (comp_equiv
+      (iso_to_equiv (
+        sections {I = Unit {0}}
+          record { fun = λ _. id; inv = λ _. tt; linv = λ _. refl; rinv = tag-diag zero } P))
+      (iso_to_equiv
+        record { fun = λ f. f tt; inv = λ a _. a; linv = λ _. refl; rinv = λ _. refl })).1
+
+abbrev pub address : (m r : ℕ) → dim zero r ≡ suc (suc m) → Addr zero
+address m r p = record { i = r; m = suc (suc m); shape = p }
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  abbrev V : (x : Addr zero) → Row op zero x → Tag zero x.m → Type (ℓ + 1)
+  V x b t = Lift {ℓ, ℓ + 1} (at op x b t)
+
+  abbrev res : Vertices op
+  res = vertices op
+
+  mod _ (b : Row op zero (here zero)) where
+    abbrev E : Tag zero 1 → Type (ℓ + 1)
+    E = V (here zero) b
+
+    endpoints : IsEquiv {B = E (v₀ 1) × E ν₁} λ (z : Elements op zero (here zero) b).
+        ((initial op (here zero) b).0 z (v₀ 1), (initial op (here zero) b).0 z ν₁)
+    unfolding comp_iso ×_equiv
+    endpoints =
+        (comp_equiv (initial op (here zero) b) (
+          comp_equiv (iso_to_equiv (restrict-vertex zero E))
+            (×_equiv (id_equiv (E (v₀ 1))) (_, last λ k. E (dz zero ∘ k))))).1
+
+    abbrev split : Elements op zero (here zero) b ≃ (E (v₀ 1) × E ν₁)
+    split = (_, endpoints)
+
+    abbrev display : Relation op zero b → Elements op zero (here zero) b → Type (ℓ + 1)
+    display u z = Lift {ℓ, ℓ + 1} (u.0 z)
+
+    single :
+        (u : Relation op zero b) (a : E (v₀ 1)) → IsContr ((d : E ν₁) × Fill split (display u) a d)
+    single u =
+        let f = comparison op zero b in
+        let e = f.0 in
+        pair-contr (read op zero b) u (λ _. E ν₁) split (inv_equiv e).0 (inv_equiv e).1
+          λ z. sym ((equiv_to_iso e).linv (read op zero b z)) ∙ ap (inv_equiv e).0 (f.1 z)
+
+  mod _ (m r : ℕ) (p : dim zero r ≡ suc (suc m)) where
+    abbrev y : Addr zero
+    y = address m r p
+
+    mod _ (b : Row op zero (address m r p)) where
+      abbrev A : Tag zero y.m → Type (ℓ + 1)
+      A = V y b
+
+      abbrev F : Tag 1 y.m → Row op zero (here zero)
+      F s = face op zero (here zero) y s b
+
+      abbrev Slot : (s : Tag 1 y.m) → Relation op zero (F s) → Elements op zero y b → Type (ℓ + 1)
+      Slot s u z = display (F s) u (restrict op zero (here zero) y s z)
+
+      -- Pull the single-edge display back along the two independent
+      -- endpoint equivalences. The restriction equations identify this
+      -- family with the actual slot by the forward map of split.
+      mod _ (s : Tag 1 y.m) (u : Relation op zero (F s)) where
+        abbrev edge : A (s ∘ v₀ 1) → A (s ∘ ν₁) → Type (ℓ + 1)
+        edge a d =
+            Fill (split (F s)) (display (F s) u) ((res (here zero) y s b (v₀ 1)).0.0 a)
+              ((res (here zero) y s b ν₁).0.0 d)
+
+        edge-contr : (a : A (s ∘ v₀ 1)) → IsContr ((d : A (s ∘ ν₁)) × edge a d)
+        edge-contr a =
+            let t = (res (here zero) y s b (v₀ 1)).0.0 a in
+            equiv-contr⁻
+              (Σ_cong_equiv_fst (Fill (split (F s)) (display (F s) u) t)
+                (res (here zero) y s b ν₁).0)
+              (single (F s) u t)
+
+        edge-slot : (z : Elements op zero y b)
+            → Slot s u z ≃ edge ((initial op y b).0 z (s ∘ v₀ 1)) ((initial op y b).0 z (s ∘ ν₁))
+        edge-slot z =
+            recover (split (F s)) (display (F s) u) (restrict op zero (here zero) y s z) _ _
+              ((res (here zero) y s b (v₀ 1)).1 z) ((res (here zero) y s b ν₁).1 z)
+
+      pub edges :
+          let x = address m r p in
+          (i : Bool) (U : (k : I i m) → Relation op zero (face op zero (here zero) x (tag i m k) b))
+          → IsEquiv
+              λ (w : (z : Elements op zero x b) × ((k : I i m)
+                    → Lift {ℓ, ℓ + 1} ((U k).0 (restrict op zero (here zero) x (tag i m k) z)))).
+                (initial op x b).0 w.0 (v₀ x.m)
+      unfolding comp_iso Σ_over Σ_cong_equiv_fst Σ_cong_equiv_snd
+      edges i U =
+          (comp_equiv
+            (Σ_over {P = λ z. (k : I i m) → Slot (tag i m k) (U k) z}
+              (λ f.
+                (k : I i m) → edge (tag i m k) (U k) (f (tag i m k ∘ v₀ 1)) (f (tag i m k ∘ ν₁)))
+              (initial op y b) λ z. Π_equiv λ k. edge-slot (tag i m k) (U k) z)
+            (_, star i m A (λ k. edge (tag i m k) (U k)) λ k. edge-contr (tag i m k) (U k))).1

@@ -1,0 +1,76 @@
+-- sst.Choice.Component — the component
+-- κ_X : ∥ Lab X ∥₂ of saturated covers. Under ACtype the families F of
+-- representatives (sst.Choice.Families) form a connected type, so the
+-- map f ↦ ∣ ℕ·(∥ X ∥₂, λ t. (f t).0) ∣₂ into the set ∥ Lab X ∥₂ is constant
+-- at an actual κ_X; no family is chosen. Its component Comp κ_X : V is
+-- connected, closed under ℕ· and ⊕, and its members have surjective labels
+-- and discrete carriers.
+
+from Prim.Axiom use Lem
+from sst.Base.Connected use ConstAt, IsConnected, component_connected, connected→const
+from sst.Base.Truncation use ∥∥₂_effective
+from sst.Choice.Families use Comp, Families, Families-connected, family_cover
+from sst.Hyp use ACtype, ACtype→Ac, Ac→Lem, IsSurj, Lem→set_discrete
+from sst.Lab.Paths use Lab, car, car_set, lab, mk_lab
+from sst.Lab.Sum use ν₀, π, ℕ·, ℕ·₀, ℕ·₀-β, ⊕₀-β, ◌⊕₀◌, ◌⊕◌
+from std.HLevel use Π_prop
+from std.Logic use ∥∥₁_elim, ∥∥₁_map, ∥∥₁_prop
+from std.Nat use zero
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+from std.SetTrunc use ∥∥₂_set, ∣◌∣₂, ∥◌∥₂
+
+mod _ {ℓ} (h : ACtype {ℓ, ℓ}) (X : Type ℓ) where
+  -- c_f = ℕ·(T, λ t. (f t).0), with T = ∥ X ∥₂.
+  abbrev pub cover_lab : Families X → Lab X
+  cover_lab f = ℕ· (mk_lab ∥ X ∥₂ ∥∥₂_set λ t. (f t).0)
+
+  κ-const : ConstAt ∥∥₂_set λ f. ∣ cover_lab f ∣₂
+  κ-const = connected→const ∥∥₂_set (λ f. ∣ cover_lab f ∣₂) (Families-connected X h)
+
+  pub κ : ∥ Lab X ∥₂
+  κ = κ-const.0
+
+  pub κ-cover : (f : Families X) → ∣ cover_lab f ∣₂ ≡ κ
+  unfolding κ κ-const
+  κ-cover = κ-const.1
+
+  -- Comp κ_X = Σ Z, ∣ Z ∣₂ ≡ κ_X, in V.
+  abbrev pub Comp-κ : Type (ℓ + 1)
+  Comp-κ = Comp (Lab X) κ
+
+  pub Comp-κ-connected : IsConnected Comp-κ
+  Comp-κ-connected = component_connected κ
+
+  -- ℕ·κ = κ, by π at any family.
+  pub ℕ·κ : ℕ·₀ κ ≡ κ
+  ℕ·κ = ∥∥₁_elim (Families-connected X h).0 (∥∥₂_set (ℕ·₀ κ) κ) λ f.
+      ap ℕ·₀ (sym (κ-cover f))
+      ∙ ℕ·₀-β (cover_lab f)
+      ∙ ap ∣◌∣₂ (π (mk_lab ∥ X ∥₂ ∥∥₂_set λ t. (f t).0))
+      ∙ κ-cover f
+
+  -- κ ⊕ κ = κ: write κ as ℕ·κ, then apply ν on components.
+  pub κ⊕κ : κ ⊕₀ κ ≡ κ
+  κ⊕κ = ap (λ t. t ⊕₀ t) (sym ℕ·κ) ∙ ν₀ κ ∙ ℕ·κ
+
+  unfoldable pub comp-ℕ· : Comp-κ → Comp-κ
+  comp-ℕ· Z = (ℕ· Z.0, sym (ℕ·₀-β Z.0) ∙ ap ℕ·₀ Z.1 ∙ ℕ·κ)
+
+  unfoldable pub comp-⊕ : Comp-κ → Comp-κ → Comp-κ
+  comp-⊕ Z W = (Z.0 ⊕ W.0, sym (⊕₀-β Z.0 W.0) ∙ (λ i. Z.1 i ⊕₀ W.1 i) ∙ κ⊕κ)
+
+  -- Members: discrete carriers (LEM from set choice) and surjective labels
+  -- (family_cover, carried along a mere path to some c_f).
+  lem : Lem {ℓ}
+  lem = Ac→Lem (ACtype→Ac h)
+
+  pub comp-discrete : (Z : Comp-κ) → Discrete (car Z.0)
+  comp-discrete Z = Lem→set_discrete lem (car Z.0) (car_set Z.0)
+
+  cover_surj : (f : Families X) → IsSurj (lab (cover_lab f))
+  cover_surj f x = ∥∥₁_map (family_cover X f x) λ fb. ((zero, fb.0), fb.1)
+
+  pub comp-surj : (Z : Comp-κ) → IsSurj (lab Z.0)
+  comp-surj Z = ∥∥₁_elim (Families-connected X h).0 (Π_prop λ x. ∥∥₁_prop) λ f.
+      ∥∥₁_elim (∥∥₂_effective (Z.1 ∙ sym (κ-cover f))) (Π_prop λ x. ∥∥₁_prop)
+        λ p. subst (λ A. IsSurj (lab A)) (sym p) (cover_surj f)

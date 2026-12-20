@@ -1,0 +1,227 @@
+-- Inner horns opposite vertex 1 suffice for décalage, for any Columns SST.
+-- The intermediate comparison attaches edge 01 to a tail row, keeping
+-- the path at the shared vertex throughout.
+
+from sst.Base.ColimitFacts use IsEquiv-htpy
+from sst.Cat.HornRows use All, Both, F, Horn, I₁, Row, eliminate, forget, res, split
+from sst.Cat.HornTags use key
+from sst.Cat.Nerve use SPg, refls₃
+from sst.Cat.NerveCore use proj-equiv, vertices-equiv
+from sst.Cat.Segal use
+    IsSemiSegal, cancel-left, d₀, d₀-v₀, edge₀₁, liftP₁, seg, seg-path, tgt, vrowD, vrowD-face,
+    vrowD-skel, vtx₀, v₀ᵍ, ε₀₁, ν₀, ν₁
+from sst.Cat.Simplices use D₁, SST, Top, face, lawc, skel, skel₁, up, 𝔾c
+from sst.Cat.Splits use dz, restrict-vertex
+from sst.Comparison.Equivs use Σ_over
+from sst.Placement.Iteration use run
+from sst.Placement.Step use advance, assembled
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use start, start_of
+from sst.Tags.Columns use Tag, ◌∘◌
+from std.Equiv use
+    Cosingl-contr, IsEquiv, comp_equiv, comp_iso, id_equiv, iso_to_equiv, Σ_cong_equiv_fst,
+    Σ_cong_equiv_snd, ◌≃◌
+from std.Nat use suc, zero, ℕ
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- Cut off vertex 0 while retaining both endpoints of edge 01,
+-- identifying its target with the first vertex of the remaining list.
+mod _ {ℓ} (A : Type ℓ) (m : ℕ) where
+  abbrev Joint : Type ℓ
+  Joint = (y : Tag zero (suc m) → A) × ((b : Tag zero 1 → A) × (b ν₁ ≡ y (ν₀ m)))
+
+  abbrev join : (Tag zero (suc (suc m)) → A) → Joint
+  join x = (λ w. x (dz (suc m) ∘ w), (λ v. x (ε₀₁ m ∘ v), refl))
+
+  join-equiv : IsEquiv join
+  unfolding vertices-equiv Σ_over comp_iso Σ_cong_equiv_fst Σ_cong_equiv_snd
+  join-equiv = cancel-left e join (iso_to_equiv (restrict-vertex (suc m) λ w. A)).1
+    where
+      e : Joint ≃ (A × (Tag zero (suc m) → A))
+      e =
+          comp_equiv
+            (Σ_cong_equiv_snd {A = Tag zero (suc m) → A}
+              λ y. Σ_over (λ b. b.1 ≡ y (ν₀ m)) (vertices-equiv A) λ b. id_equiv (b ν₁ ≡ y (ν₀ m)))
+            (comp_equiv
+              (iso_to_equiv record {
+                fun = λ u. ((u.1.0.0, u.0), (u.1.0.1, u.1.1));
+                inv = λ u. (u.0.1, ((u.0.0, u.1.0), u.1.1));
+                rinv = λ u. refl;
+                linv = λ u. refl;
+              })
+              (λ u. u.0, proj-equiv λ w. Cosingl-contr (w.1 (ν₀ m))))
+
+-- A comparison over the row below the last two layers, with separate
+-- outputs for the slots containing 01 and those in the tail.
+unfoldable pub exchange {ℓ} : {A : Type ℓ} {B C D : A → Type ℓ} {E : (a : A) → B a → Type ℓ}
+    → ((a : A) → ((b : B a) × E a b) ≃ (C a × D a))
+    → ((u : (a : A) × B a) × E u.0 u.1) ≃ ((v : (a : A) × C a) × D v.0)
+exchange {A = A} {B = B} {C = C} {D = D} {E = E} h =
+    comp_equiv
+      (iso_to_equiv record {
+        fun = λ u. (u.0.0, (u.0.1, u.1));
+        inv = λ z. ((z.0, z.1.0), z.1.1);
+        linv = λ u. refl;
+        rinv = λ z. refl;
+      })
+      (comp_equiv (Σ_cong_equiv_snd h) (
+        iso_to_equiv record {
+          fun = λ z. ((z.0, z.1.0), z.1.1);
+          inv = λ u. (u.0.0, (u.0.1, u.1));
+          linv = λ u. refl;
+          rinv = λ z. refl;
+        }))
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  abbrev Y : (n : ℕ) → F op (suc n) → F op 1
+  Y = D₁ op (𝔾c op) (lawc op)
+
+  -- The checkpoint at dimension n+1. The tail slots in this dimension
+  -- are kept separately; the lower-dimensional row is full.
+  abbrev pub Cap : (n m : ℕ) → F op (suc n) → Type ℓ
+  unfolding run
+  Cap n m X = (x : Row op n X.0 (suc m)) × Both op n X.0 X.1 x
+
+  abbrev pub Attach : (n m : ℕ) → unfold run in (X : F op (suc n)) → Row op n X.0 m → Type ℓ
+  unfolding run
+  Attach n m X y =
+      (e : Top op (𝔾c op) (lawc op) 1 (Y n X)) × (tgt op (Y n X) e ≡ vrowD op n X m y (v₀ᵍ op n m))
+
+  abbrev pub tail : (n m : ℕ) → unfold run in (X : F op (suc n)) → Cap n m X → Row op n X.0 m
+  unfolding run
+  tail n m X u = res op n X.0 (d₀ op n m) u.0
+
+  abbrev pub cap : (n m : ℕ)
+      → unfold run advance assembled in (X : F op (suc n)) → Row op (suc n) X m → Cap n m X
+  unfolding run advance assembled
+  cap n m X u = (u.0, λ j. u.1 (key op n zero m j))
+
+  unfoldable pub front :
+      (n m : ℕ) (X : F op (suc n)) (u : Cap n m X) → unfold run in Attach n m X (tail n m X u)
+  unfolding run advance assembled start_of start Top D₁ d₀ vrowD v₀ᵍ tgt
+  front zero m X u = ((λ v. u.0 (ε₀₁ m ∘ v), u.1 tt), refl)
+  front (suc n) m X u = front n (suc m) X.0 (cap n (suc m) X.0 u.0)
+
+  abbrev pub Target : (n m : ℕ) → F op (suc n) → Type ℓ
+  unfolding run
+  Target n m X = (y : Row op n X.0 m) × Attach n m X y
+
+  abbrev pub project : (n m : ℕ) (X : F op (suc n)) → Cap n m X → Target n m X
+  unfolding run
+  project n m X u = (tail n m X u, front n m X u)
+
+  pub base : (m : ℕ) (X : F op 1) → IsEquiv (project zero m X)
+  unfolding run advance assembled start_of start Top D₁ d₀ vrowD v₀ᵍ tgt front comp_iso Σ_over
+      Σ_cong_equiv_fst Σ_cong_equiv_snd
+  base m X =
+      (comp_equiv
+        (Σ_over (λ y. X.1 y.1.0) (join X.0 m, join-equiv X.0 m)
+          λ x.
+            iso_to_equiv
+              record { fun = λ f. f tt; inv = λ a i. a; linv = λ f. refl; rinv = λ a. refl })
+        (iso_to_equiv record {
+          fun = λ u. (u.0.0, ((u.0.1.0, u.1), u.0.1.1));
+          inv = λ u. ((u.0, (u.1.0.0, u.1.1)), u.1.0.1);
+          linv = λ u. refl;
+          rinv = λ u. refl;
+        })).1
+
+  -- The pullback step: the new tail slots can be freely adjoined to
+  -- the preceding checkpoint. This arrow is over the old tail.
+  unfoldable pub step : (n m : ℕ)
+      → unfold run in
+        (X : F op (suc (suc n)))
+        → Horn op n X
+        → Cap (suc n) m X ≃ ((u : Cap n (suc m) X.0) × All op n X.0.0 X.0.1 (tail n (suc m) X.0 u))
+  unfolding run advance assembled d₀
+  step n m X h =
+      exchange {E = λ x f. Both op (suc n) X.0 X.1 (x, f)}
+        λ x. (_, eliminate op n m X.0.0 X.0.1 X.1 h x)
+
+  pub project-step : (n m : ℕ)
+      → unfold run in
+        (X : F op (suc (suc n)))
+        → Horn op n X
+        → IsEquiv (project n (suc m) X.0)
+        → IsEquiv (project (suc n) m X)
+  unfolding run advance assembled d₀ vrowD v₀ᵍ D₁ front step exchange comp_iso Σ_cong_equiv_snd
+      Σ_cong_equiv_fst
+  project-step n m X h ih =
+      (comp_equiv (step n m X h) (
+        comp_equiv (Σ_cong_equiv_fst (λ z. All op n X.0.0 X.0.1 z.0) (project n (suc m) X.0, ih)) (
+          iso_to_equiv record {
+            fun = λ w. ((w.0.0, w.1), w.0.1);
+            inv = λ w. ((w.0.0, w.1), w.0.1);
+            rinv = λ w. refl;
+            linv = λ w. refl;
+          }))).1
+
+  -- At the last step there is one upper cell and a single tail facet.
+  unfoldable pub last : (n : ℕ)
+      → unfold run in
+        (X : F op (suc (suc n)))
+        → Horn op n X
+        → Top op (𝔾c op) (lawc op) (suc (suc n)) X
+          ≃ ((u : Cap n zero X.0) × X.0.1 (tail n zero X.0 u))
+  unfolding run advance assembled Top
+  last n X h =
+      exchange {E = λ x f. X.1 (x, f)}
+        λ x. (_, forget (split op n X.0.0 X.0.1 x) (λ f. X.1 (x, f)) (h x))
+
+  -- On a full row the recursively retained edge and its identification
+  -- at vertex 1 agree with the 1-skeleton and the path used by seg.
+  -- Both comparisons recurse strictly after peeling off a row.
+  pub front-full : (n m : ℕ)
+      → unfold run advance assembled Top start_of start D₁ tgt in
+        (X : F op (suc (suc n))) (u : Row op (suc n) X.0 m)
+        → front n m X.0 (cap n m X.0 u)
+          ≡ ((res op zero
+                  (Y n X.0).0
+                  (ε₀₁ (up op (𝔾c op) (lawc op) m n))
+                  (skel op (𝔾c op) (lawc op) n X.0 m u).0,
+                (skel op (𝔾c op) (lawc op) n X.0 m u).1 (ε₀₁ (up op (𝔾c op) (lawc op) m n))),
+              SPg op n m X u)
+  unfolding run advance assembled Top start_of start D₁ tgt front SPg d₀ d₀-v₀ liftP₁ vrowD
+      vrowD-face vrowD-skel v₀ᵍ skel up
+  front-full zero m X u =
+      λ i. ((λ v. u.0 (ε₀₁ m ∘ v), u.1 (ε₀₁ m)), sym (refls₃ u.0 (ε₀₁ m ∘ ν₁)) i)
+  front-full (suc n) m X u = front-full n (suc m) X.0 u.0
+
+  pub finish : (n : ℕ)
+      → unfold run in
+        (X : F op (suc (suc n))) → Horn op n X → IsEquiv (project n zero X.0) → IsEquiv (seg op n X)
+  unfolding run advance assembled Top start_of start D₁ tgt seg edge₀₁ face skel₁ seg-path vtx₀ SPg
+      last exchange comp_iso Σ_cong_equiv_snd Σ_cong_equiv_fst
+  finish n X h ih =
+      IsEquiv-htpy
+        (λ σ.
+          let f = front n zero X.0 (cap n zero X.0 σ.0) in
+          (f.0, (face op (𝔾c op) (lawc op) n X (d₀ op n zero) σ, f.1)))
+        (seg op n X)
+        (λ σ i.
+          let f = front-full n zero X σ.0 i in
+          (f.0, (face op (𝔾c op) (lawc op) n X (d₀ op n zero) σ, f.1)))
+        (comp_equiv (last n X h) (
+          comp_equiv (Σ_cong_equiv_fst (λ z. X.0.1 z.0) (project n zero X.0, ih)) (
+            iso_to_equiv record {
+              fun = λ w. (w.0.1.0, ((w.0.0, w.1), w.0.1.1));
+              inv = λ w. ((w.1.0.0, (w.0, w.1.1)), w.1.0.1);
+              linv = λ w. refl;
+              rinv = λ w. refl;
+            }))).1
+
+  mod _ (X : SST op (𝔾c op) (lawc op)) (h : I₁ op X) where
+    -- A point may have arbitrary links; use each only to reindex the
+    -- induction hypothesis on the preceding truncation.
+    pub checkpoints : (n m : ℕ) → unfold run in IsEquiv (project n m (X.0 (suc n)))
+    unfolding run
+    checkpoints zero m = base m (X.0 1)
+    checkpoints (suc n) m =
+        project-step n m (X.0 (suc (suc n))) (h n)
+          (subst (λ Z. IsEquiv (project n (suc m) Z)) (sym (X.1 (suc n))) (checkpoints n (suc m)))
+
+    pub semi-segal : IsSemiSegal op X
+    unfolding run IsSemiSegal
+    semi-segal n =
+        finish n (X.0 (suc (suc n))) (h n)
+          (subst (λ Z. IsEquiv (project n zero Z)) (sym (X.1 (suc n))) (checkpoints n zero))

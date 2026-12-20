@@ -1,0 +1,147 @@
+-- sst.Base.Acyclic — suspensions and acyclic types (contractible unreduced
+-- suspension), and the diagonal criterion: over an acyclic type P, constant
+-- maps (z ≡ y) → (P → z ≡ y) are equivalences.
+
+from std.Equiv use
+    Cosingl-contr, IsContr, IsEquiv, Iso, contr→prop, equiv_to_iso, fiberwise_IsEquiv, iso_to_equiv,
+    ◌≃◌
+from std.Path use Cosingl, ap, fun_ext, fun_ext⁻, refl, subst, sym, ∙_refl, ◌∙◌, ◌≡◌
+from std.Univalence use ua
+
+pub data Susp {ℓ} (A : Type ℓ) : Type ℓ where
+  north : Susp A
+  south : Susp A
+  merid : (a : A) (i : 𝕀) → Susp A [ i = 0 ↦ north | i = 1 ↦ south ]
+
+abbrev pub IsAcyclic {ℓ} : Type ℓ → Type ℓ
+IsAcyclic A = IsContr (Susp A)
+
+-- A retract of a contractible type is contractible.
+pub retract_contr {ℓ ℓ'} : {A : Type ℓ} {B : Type ℓ'} (s : A → B) (r : B → A)
+    → ((a : A) → r (s a) ≡ a)
+    → IsContr B
+    → IsContr A
+retract_contr s r h c = (r c.0, λ a. sym (h a) ∙ ap r (c.1 (s a)))
+
+mod _ {ℓ κ} {A : Type ℓ} {Y : Type κ} where
+  -- The map out of the suspension with two poles and a path for each point of A.
+  unfoldable pub Susp-rec : (n s : Y) → (A → n ≡ s) → Susp A → Y
+  Susp-rec n s m north = n
+  Susp-rec n s m south = s
+  Susp-rec n s m (merid a i) = m a i
+
+  -- Over a contractible suspension, evaluation at the south pole is an
+  -- equivalence, with constant maps as inverse.
+  pub ev_south-equiv : IsAcyclic A → IsEquiv λ (g : Susp A → Y). g south
+  ev_south-equiv c =
+      (iso_to_equiv record {
+        fun = λ (g : Susp A → Y). g south;
+        inv = λ y s. y;
+        rinv = λ y. refl;
+        linv = λ g. fun_ext λ s. ap g (contr→prop c south s);
+      }).1
+
+  -- (z : Y) × (A → z ≡ y) is a retract of the fibre of evaluation at the south pole.
+  to_fibre : (y : Y) → (z : Y) × (A → z ≡ y) → (g : Susp A → Y) × (g south ≡ y)
+  unfolding Susp-rec
+  to_fibre y w = (Susp-rec w.0 y w.1, refl)
+
+  from_fibre : (y : Y) → (g : Susp A → Y) × (g south ≡ y) → (z : Y) × (A → z ≡ y)
+  from_fibre y f = (f.0 north, λ a. ap f.0 (λ i. merid a i) ∙ f.1)
+
+  from-to_fibre : (y : Y) (w : (z : Y) × (A → z ≡ y)) → from_fibre y (to_fibre y w) ≡ w
+  unfolding to_fibre from_fibre Susp-rec
+  from-to_fibre y w = λ j. (w.0, λ a. ∙_refl (w.1 a) j)
+
+  co_cone_contr : IsAcyclic A → (y : Y) → IsContr ((z : Y) × (A → z ≡ y))
+  co_cone_contr c y =
+      retract_contr (to_fibre y) (from_fibre y) (from-to_fibre y) (ev_south-equiv c y)
+
+  -- The diagonal criterion.
+  pub acyclic→const_equiv : IsAcyclic A → (z y : Y) → IsEquiv {B = A → z ≡ y} λ p a. p
+  acyclic→const_equiv c z y =
+      fiberwise_IsEquiv {P = λ z. z ≡ y} {Q = λ z. A → z ≡ y} (λ z p a. p) (Cosingl-contr y)
+        (co_cone_contr c y) z
+
+-- The converse: if constant families of paths descend in the suspension itself,
+-- then the suspension is contractible. Over each n the constant maps
+-- (n ≡ south) → (A → n ≡ south) are equivalences, so (n : Susp A) × (A → n ≡ south)
+-- is a retract of the contractible type of paths into south. Its points
+-- (north, merid) and (south, λ _. refl) are then equal, and so are the maps that
+-- Susp-rec makes of them: the identity and the constant map at south.
+mod _ {ℓ} {A : Type ℓ} (e : (n : Susp A) → IsEquiv {B = A → n ≡ south} λ p a. p) where
+  inv_const : (n : Susp A) → (A → n ≡ south) → n ≡ south
+  inv_const n u = (e n u).0.0
+
+  co_cone-retract : (w : (n : Susp A) × (A → n ≡ south))
+      → ◌≡◌ {A = (n : Susp A) × (A → n ≡ south)} (w.0, λ a. inv_const w.0 w.1) w
+  unfolding inv_const
+  co_cone-retract w = λ i. (w.0, (e w.0 w.1).0.1 i)
+
+  co_cone-contr : IsContr ((n : Susp A) × (A → n ≡ south))
+  co_cone-contr =
+      retract_contr {B = Cosingl south} (λ w. (w.0, inv_const w.0 w.1)) (λ v. (v.0, λ a. v.1))
+        co_cone-retract (Cosingl-contr south)
+
+  -- Susp-rec n south u, at a point x of the suspension.
+  abbrev at : Susp A → (n : Susp A) × (A → n ≡ south) → Susp A
+  at x w = Susp-rec w.0 south w.1 x
+
+  Susp-rec-id : (x : Susp A) → Susp-rec north south (λ a i. merid a i) x ≡ x
+  unfolding Susp-rec
+  Susp-rec-id north = refl
+  Susp-rec-id south = refl
+  Susp-rec-id (merid a i) = refl
+
+  Susp-rec-const : (x : Susp A) → Susp-rec {Y = Susp A} south south (λ a. refl) x ≡ south
+  unfolding Susp-rec
+  Susp-rec-const north = refl
+  Susp-rec-const south = refl
+  Susp-rec-const (merid a i) = refl
+
+  pub const_equiv→acyclic : IsAcyclic A
+  const_equiv→acyclic = (south,
+      λ x.
+        sym (Susp-rec-id x)
+        ∙ ap (at x) (contr→prop co_cone-contr (north, λ a i. merid a i) (south, λ a. refl))
+        ∙ Susp-rec-const x)
+
+-- The Σ rule: a sum of acyclic types over an acyclic type is acyclic.
+-- The constant map into
+-- Σ A B → (n ≡ s) is the constant map over A followed, under currying, by
+-- the constant maps over each B a.
+mod _ {ℓ ℓ'} {A : Type ℓ} {B : A → Type ℓ'} (cA : IsAcyclic A)
+    (cB : (a : A) → IsAcyclic (B a)) where
+  pub Σ_acyclic : IsAcyclic ((a : A) × B a)
+  Σ_acyclic = const_equiv→acyclic λ n. Σ_const_equiv n south
+    where
+      Σ_const_equiv : (n s : Susp ((a : A) × B a)) → IsEquiv {B = ((a : A) × B a) → n ≡ s} λ p w. p
+      Σ_const_equiv n s =
+          (iso_to_equiv record {
+            fun = λ (p : n ≡ s) (w : (a : A) × B a). p;
+            inv = λ u. IA.inv λ a. (IB a).inv λ b. u (a, b);
+            rinv = λ u. fun_ext λ w.
+                fun_ext⁻ (IA.rinv λ a. (IB a).inv λ b. u (a, b)) w.0
+                ∙ fun_ext⁻ ((IB w.0).rinv λ b. u (w.0, b)) w.1;
+            linv = λ p. ap IA.inv (fun_ext λ a. (IB a).linv p) ∙ IA.linv p;
+          }).1
+        where
+          IA : Iso (n ≡ s) (A → n ≡ s)
+          IA = equiv_to_iso (λ p a. p, acyclic→const_equiv cA n s)
+
+          IB : (a : A) → Iso (n ≡ s) (B a → n ≡ s)
+          IB a = equiv_to_iso (λ p b. p, acyclic→const_equiv (cB a) n s)
+
+-- Acyclicity is invariant under equivalence (so sums may be reassociated).
+pub acyclic-equiv {ℓ} : {A B : Type ℓ} → A ≃ B → IsAcyclic A → IsAcyclic B
+acyclic-equiv e c = subst IsAcyclic (ua e) c
+
+-- The unit type is acyclic: constant maps out of it are evaluated back by unit η.
+pub Unit-acyclic {ℓ} : IsAcyclic (Unit {ℓ})
+Unit-acyclic = const_equiv→acyclic λ n.
+    (iso_to_equiv record {
+      fun = λ (p : n ≡ south) (t : Unit {ℓ}). p;
+      inv = λ u. u (record {});
+      rinv = λ u. refl;
+      linv = λ p. refl;
+    }).1

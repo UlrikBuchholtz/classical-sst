@@ -1,0 +1,138 @@
+-- Transfer the edge and triangle comparisons from the displayed universe to Columns.
+from sst.Cat.Columns use bank, compare, family, g, slots, universe-sst
+from sst.Cat.Displayed use displayed, displayed-laws, displayed_run
+from sst.Cat.Level2 use InnerSegal₂, IsComplete
+from sst.Cat.Refinement use empty
+from sst.Cat.Segal use
+    A₁ as edge-type, A₂ as tri-type, IsComplete as Complete, X₂, as-Tr₂, seg, seg₀↔inner
+from sst.Cat.Simplices use up
+from sst.Cat.Universe use
+    A₁, A₂, El₀, UniverseComplete, UniverseSegal₂, qs, tb, tri-edge, tri-edge-path, tri-fiber,
+    universe
+from sst.Cat.UniverseProps use Fun₁, edge-equiv as display-edge
+from sst.Comparison.Equivs use Σ_over
+from sst.Comparison.Faces use E₁, edge-values, edges₂, flatten₂, triangle-edges, triangle-vertices
+from sst.Placement.Iteration use run
+from sst.Placement.Refinement use double, rows
+from sst.Placement.Step use advance, assembled, c⁺, ρ⁺
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use start, start_of
+from sst.Tags.Columns use Tag, ◌∘◌
+from std.Bool use false≢true
+from std.Equiv use
+    IsEquiv, IsEquiv-prop, comp_iso, equiv_to_iso, Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.HLevel use prop→path_p
+from std.Nat use suc, zero
+from std.Path use PathP, refl, subst, subst_refl, ◌∙◌, ◌≡◌
+from std.Univalence use ua
+
+abbrev pub Data {ℓ} : Type (ℓ + 2)
+Data =
+    (H : Type ℓ → Type ℓ → Type (ℓ + 1)) × ((x y z : Type ℓ) → H x y → H x z → H y z → Type (ℓ + 1))
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  abbrev pub edge : (i : 𝕀) → (bank op 0 (universe op 1) i).L 0 → Type (ℓ + 1)
+  unfolding run universe qs
+  edge i = family op 0 (universe op 3) i
+
+  abbrev pub plain : (i : 𝕀) → (Tag 0 1 → Type ℓ) → (bank op 0 (universe op 1) i).L 0
+  unfolding run universe qs up compare g start_of start advance assembled ρ⁺ c⁺
+  plain i y = vin i (y, λ t. absurd (false≢true t.1)) y
+
+  abbrev pub E : (i : 𝕀) → (Tag 0 1 → Type ℓ) → Type (ℓ + 1)
+  E i y = edge i (plain i y)
+
+  abbrev pub mask : (i : 𝕀) → Tag 1 2 → (g op 0 i).T 0 1
+  unfolding run g
+  mask i t = vin i (t, refl) t
+
+  abbrev pub vertices : (i : 𝕀) → (bank op 0 (universe op 1) i).L 1 → Tag 0 2 → Type ℓ
+  unfolding run universe qs up compare g start_of start advance assembled ρ⁺ c⁺
+  vertices i x = vproj i x (
+      rows (displayed suc) (displayed-laws suc) ((displayed_run op zero).at (Type ℓ)) (El₀ op) op
+        double (empty op zero zero) 1)
+
+  -- The empty-product adjustment from Universe.tri-edge-path becomes
+  -- reflexivity at the Columns end. Remove the remaining transport there.
+  abbrev pub adjust : (i : 𝕀) (x : (bank op 0 (universe op 1) i).L 1) (t : Tag 1 2)
+      → (bank op 0 (universe op 1) i).F {d = 0} {m = 1} (mask i t) x
+        ≡ plain i λ v. vertices i x (t ∘ v)
+  unfolding run universe qs up compare g start_of start advance assembled ρ⁺ c⁺ tri-edge-path
+  adjust i x t j = vin i (tri-edge-path op x t j) λ v. vertices i x (t ∘ v)
+
+  abbrev pub read : (i : 𝕀) (x : (bank op 0 (universe op 1) i).L 1) (t : Tag 1 2)
+      → edge i ((bank op 0 (universe op 1) i).F {d = 0} {m = 1} (mask i t) x)
+      → E i λ v. vertices i x (t ∘ v)
+  unfolding run universe qs up compare g start_of start advance assembled ρ⁺ c⁺ tri-edge-path
+  read i x t a = hcom 0 1 (subst (edge i) (adjust i x t) a) [
+    | i = 0 ↦ j. subst (edge 0) (adjust 0 x t) a
+    | i = 1 ↦ j. subst_refl (edge 1) {x = λ v. x (t ∘ v)} a j
+  ]
+
+  abbrev pub M : (i : 𝕀) → Type (ℓ + 1)
+  M i = (bank op 1 (universe op 3) i).L 0
+
+  abbrev pub F : (i : 𝕀) → M i → Type (ℓ + 1)
+  unfolding run universe qs
+  F i = family op 1 (universe op 5) i
+
+  abbrev pub Ordered : (i : 𝕀) → Type (ℓ + 1)
+  Ordered i = (v : Type ℓ × (Type ℓ × Type ℓ)) × triangle-edges (Type ℓ) (E i) v
+
+  abbrev pub order : (i : 𝕀) → M i → Ordered i
+  unfolding run universe qs compare g advance assembled
+  order i c =
+      let u = (slots op 0 (universe op 3) 0 i).0 c in
+      ((triangle-vertices (Type ℓ) (E i)).0 (vertices i u.0),
+        (edge-values (Type ℓ) (E i) (vertices i u.0)).0 λ t. read i u.0 t (u.1 (mask i t)))
+
+  abbrev pub right : M 1 ≃ Ordered 1
+  unfolding run universe qs up compare g advance assembled start_of start ρ⁺ c⁺
+  right =
+      Σ_over (triangle-edges (Type ℓ) (E 1)) (triangle-vertices (Type ℓ) (E 1))
+        (edge-values (Type ℓ) (E 1))
+
+  -- The forward map of tb varies into the ordered Columns boundary
+  -- (before flatten₂), so their inverse maps vary over the same line.
+  unfoldable pub ordered :
+      unfold run universe qs up compare g start_of start advance assembled ρ⁺ c⁺ in
+      PathP (λ i. M i ≃ Ordered i) (tb op) right
+  unfolding run universe qs up compare g start_of start advance assembled ρ⁺ c⁺ tri-edge-path
+      tri-edge tb Σ_over comp_iso Σ_cong_equiv_fst Σ_cong_equiv_snd
+  ordered i = (order i, prop→path_p (λ j. IsEquiv (order j)) (IsEquiv-prop _) (tb op).1 right.1 i)
+
+  abbrev pub Hom : (i : 𝕀) → Type ℓ → Type ℓ → Type (ℓ + 1)
+  Hom i x y = E₁ (Type ℓ) (E i) (x, y)
+
+  abbrev pub Tri : (i : 𝕀) (x y z : Type ℓ) → Hom i x y → Hom i x z → Hom i y z → Type (ℓ + 1)
+  unfolding run universe qs up compare g start_of start advance assembled ρ⁺ c⁺
+  Tri i x y z f h k = F i ((equiv_to_iso (ordered i)).inv ((x, (y, z)), (f, (h, k))))
+
+  abbrev pub actual : Data {ℓ}
+  unfolding run universe qs up compare g start_of start advance assembled universe-sst X₂ as-Tr₂
+  actual = (edge-type (X₂ op (universe-sst op)), tri-type (X₂ op (universe-sst op)))
+
+  pub comparison : ◌≡◌ {A = Data {ℓ}} (A₁ op, A₂ op) actual
+  unfolding run universe qs up compare g start_of start advance assembled ρ⁺ c⁺ universe-sst X₂
+      as-Tr₂ edges₂ flatten₂ comp_iso
+  comparison = to-families ∙ λ i. (Hom i, Tri i)
+    where
+      to-families : ◌≡◌ {A = Data {ℓ}} (A₁ op, A₂ op) (Hom 0, Tri 0)
+      to-families j = (A₁ op, λ x y z f h k. ua (tri-fiber op ((x, (y, z)), (f, (h, k)))) j)
+
+  pub completeness : UniverseComplete op → Complete op (universe-sst op)
+  unfolding run universe qs up compare g start_of start advance assembled universe-sst X₂ as-Tr₂
+  completeness = subst (λ t. IsComplete (Type ℓ) t.0 t.1) comparison
+
+  pub inner : UniverseSegal₂ op → InnerSegal₂ (Type ℓ) actual.0 actual.1
+  inner = subst (λ t. InnerSegal₂ (Type ℓ) t.0 t.1) comparison
+
+  pub seg₀ : UniverseSegal₂ op → unfold run in IsEquiv (seg op 0 ((universe-sst op).0 2))
+  unfolding run universe qs up compare g start_of start advance assembled universe-sst X₂ as-Tr₂
+  seg₀ s = (seg₀↔inner op ((universe-sst op).0 2)).1 (inner s)
+
+  pub edge-equiv : (A B : Type ℓ)
+      → unfold run universe qs compare g universe-sst X₂ as-Tr₂ in
+        edge-type (X₂ op (universe-sst op)) A B ≃ Fun₁ A B
+  unfolding run universe qs up compare g start_of start advance assembled universe-sst X₂ as-Tr₂
+  edge-equiv A B = subst (λ t. t.0 A B ≃ Fun₁ A B) comparison (display-edge op A B)

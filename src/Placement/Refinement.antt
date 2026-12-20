@@ -1,0 +1,373 @@
+-- Restrict a state to selected grades, keeping all parameters. A step
+-- with no slots in the selected rows still changes the parameters.
+from sst.Placement.State use Bank, Moves, Placements, State, System, Vertices, moves-contr
+from sst.Placement.Step use
+    Grades, Laws, advance, assembled, c⁺, masks, shift, shift-laws, ρ⁺, ρ⁺-slot
+from sst.Placement.Supply use AdequateAt, Operation
+from std.Equiv use iso_to_equiv, ◌≃◌
+from std.HLevel use prop→path_p, prop→set, set→path_p_prop, Π_prop
+from std.HProp use IsSet-prop
+from std.Nat use suc, zero, ℕ
+from std.Path use PathP, ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+from std.Univalence use ua
+
+abbrev pub select : Grades → (ℕ → ℕ) → Grades
+select G h = record {
+  T = λ d m. G.T (h d) (h m);
+  P = λ m. G.P (h m);
+  comp = G.comp;
+  act = G.act;
+  assoc = G.assoc;
+  act-assoc = G.act-assoc;
+}
+
+abbrev pub part {ℓ} :
+    (G : Grades) (h : ℕ → ℕ) → State {ℓ} (masks G) → State {ℓ} (masks (select G h))
+part G h S = record {
+  bank = record { L = λ m. S.bank.L (h m); F = S.bank.F };
+  system = record {
+    Θ = S.system.Θ;
+    A = λ t m. S.system.A t (h m);
+    α = λ t a. S.system.α t a;
+    f = λ t s a. S.system.f t s a;
+    ρ = λ t s a. S.system.ρ t s a;
+    c = λ t s l a. S.system.c t s l a;
+    tet = λ t s l r a. S.system.tet t s l r a;
+  };
+  names = λ t m. S.names t (h m);
+  vertices = record {
+    V = S.vertices.V;
+    setV = S.vertices.setV;
+    list = λ t m. S.vertices.list t (h m);
+    via = λ t s a. S.vertices.via t s a;
+  };
+  adequate = λ m. S.adequate (h m);
+}
+
+abbrev pub Image {ℓ} : Grades → Type (ℓ + 2)
+Image G = (b : Bank {ℓ} (masks G)) × System (masks G) b
+
+abbrev pub image {ℓ} : (G : Grades) → State {ℓ} (masks G) → Image {ℓ} G
+image G S = (S.bank, S.system)
+
+abbrev pub pull {ℓ} : (G : Grades) (S : Image {ℓ} G) (T : Type (ℓ + 1)) → (T → S.1.Θ) → Image {ℓ} G
+pull G S T p = (S.0,
+    record {
+      Θ = T;
+      A = λ t. S.1.A (p t);
+      α = λ t. S.1.α (p t);
+      f = λ t. S.1.f (p t);
+      ρ = λ t. S.1.ρ (p t);
+      c = λ t. S.1.c (p t);
+      tet = λ t. S.1.tet (p t);
+    })
+
+-- Write out the implicit arguments of the tetrahedron to apply Π_prop.
+mod _ {ℓ} (G : Grades) (T : Type (ℓ + 1)) where
+  abbrev pub Action : (T → ℕ → Type ℓ) → Type (ℓ + 1)
+  Action A = (t : T) (d m : ℕ) → G.T d m → A t m → A t d
+
+  abbrev pub Comp : (A : T → ℕ → Type ℓ) → Action A → Type (ℓ + 1)
+  Comp A f =
+      (t : T) (k d m : ℕ) (s : G.T d m) (l : G.T k d) (x : A t m)
+      → f t k m (G.comp s l) x ≡ f t k d l (f t d m s x)
+
+  abbrev pub Tet : (A : T → ℕ → Type ℓ) (f : Action A) → Comp A f → Type (ℓ + 1)
+  Tet A f c =
+      (θ : T) (n k d m : ℕ) (s : G.T d m) (l : G.T k d) (t : G.T n k) (x : A θ m)
+      → PathP (λ j. f θ n m (G.assoc s l t j) x ≡ f θ n k t (f θ k d l (f θ d m s x)))
+          (c θ n k m (G.comp s l) t x ∙ ap (f θ n k t) (c θ k d m s l x))
+          (c θ n d m s (G.comp l t) x ∙ c θ n k d l t (f θ d m s x))
+
+  pub tet-prop : (A : T → ℕ → Type ℓ) (f : Action A) (c : Comp A f)
+      → ((t : T) (m : ℕ) → IsSet (A t m))
+      → IsProp (Tet A f c)
+  tet-prop A f c sets = Π_prop λ θ. Π_prop λ n. Π_prop λ k. Π_prop λ d. Π_prop λ m. Π_prop λ s.
+      Π_prop λ l. Π_prop λ t. Π_prop λ x.
+        set→path_p_prop (λ j. f θ n m (G.assoc s l t j) x ≡ f θ n k t (f θ k d l (f θ d m s x)))
+          (prop→set (sets θ n _ _)) _ _
+
+-- Both rows and names change by the same empty product construction.
+abbrev pub drop-empty {ℓ} : {A : Type ℓ} {I : Type 0} (void : I → ⊥) (P : A → I → Type ℓ)
+    → ((x : A) × ((t : I) → P x t)) ≃ A
+drop-empty void P = iso_to_equiv record {
+  fun = λ u. u.0;
+  inv = λ x. (x, λ t. absurd (void t));
+  rinv = λ x. refl;
+  linv = λ u. ap (λ y. (u.0, y)) (fun_ext λ t. absurd (void t));
+}
+
+mod _ {ℓ} (G : Grades) (law : Laws G) (S : State {ℓ} (masks G)) (E : S.bank.L zero → Type ℓ)
+    (op : Operation {ℓ}) (h : ℕ → ℕ) (void : (m : ℕ) → G.T zero (suc (h m)) → ⊥) where
+  abbrev pub H : Grades
+  H = select (shift G) h
+
+  abbrev pub old : State {ℓ} (masks H)
+  old = part G (λ m. suc (h m)) S
+
+  abbrev pub new : State {ℓ} (masks H)
+  new = part (shift G) h (advance G law S E op)
+
+  abbrev pub forget : new.system.Θ → old.system.Θ
+  unfolding advance assembled
+  forget t = t.0
+
+  abbrev pub rows : (m : ℕ) → new.bank.L m ≃ old.bank.L m
+  unfolding advance assembled
+  rows m = drop-empty (void m) λ x t. E (S.bank.F t x)
+
+  abbrev pub names : (t : new.system.Θ) (m : ℕ) → new.system.A t m ≃ old.system.A (forget t) m
+  unfolding advance assembled
+  names t m = drop-empty (void m) _
+
+  pub project-ρ : (t : new.system.Θ) {d m : ℕ} (s : H.T d m) (u : new.system.A t m)
+      → unfold advance assembled in
+        ap (rows d).0 (new.system.ρ t s u) ≡ old.system.ρ (forget t) s ((names t m).0 u)
+  unfolding advance assembled ρ⁺
+  project-ρ t s u = refl
+
+  abbrev pub banks : new.bank ≡ old.bank
+  unfolding advance assembled
+  banks i = record {
+    L = λ m. ua (rows m) i;
+    F = λ {d} {m} s x. vin i (new.bank.F s x) (old.bank.F s (vproj i x (rows m)));
+  }
+
+  abbrev pub A : new.system.A ≡ λ t. old.system.A (forget t)
+  A i t m = ua (names t m) i
+
+  abbrev pub f :
+      PathP
+        (λ i. Action H new.system.Θ (A i))
+        (λ t d m s. new.system.f t s)
+        λ t d m s. old.system.f (forget t) s
+  unfolding advance assembled
+  f i t d m s x = vin i (new.system.f t s x) (old.system.f (forget t) s (vproj i x (names t m)))
+
+  abbrev pub c :
+      PathP
+        (λ i. Comp H new.system.Θ (A i) (f i))
+        (λ t k d m s l. new.system.c t s l)
+        λ t k d m s l. old.system.c (forget t) s l
+  unfolding advance assembled c⁺
+  c i t k d m s l x j =
+      vin i (new.system.c t s l x j) (old.system.c (forget t) s l (vproj i x (names t m)) j)
+
+  -- The path records restriction and the actual label square. At the
+  -- right endpoint the parameters are still the enlarged ones.
+  unfoldable pub display : image H new ≡ pull H (image H old) new.system.Θ forget
+  unfolding advance assembled ρ⁺
+  display i = (banks i,
+      record {
+        Θ = new.system.Θ;
+        A = A i;
+        α = λ t {m} x. vin i (new.system.α t x) (old.system.α (forget t) (vproj i x (names t m)));
+        f = λ t {d} {m}. f i t d m;
+        ρ = λ t {d} {m} s x j.
+            vin i (new.system.ρ t s x j) (old.system.ρ (forget t) s (vproj i x (names t m)) j);
+        c = λ t {k} {d} {m}. c i t k d m;
+        tet = λ t {n} {k} {d} {m}.
+            prop→path_p (λ j. Tet H new.system.Θ (A j) (f j) (c j))
+              (tet-prop H new.system.Θ (A 1) (f 1) (c 1) λ u. old.names (forget u))
+              (λ u n' k' d' m'. new.system.tet u {n = n'} {k = k'} {d = d'} {m = m'})
+              (λ u n' k' d' m'. old.system.tet (forget u) {n = n'} {k = k'} {d = d'} {m = m'}) i t n
+              k d m;
+      })
+
+-- The endpoint of the comparison keeps the larger parameters. Let them
+-- vary along the path: the next supply depends on the current labels.
+abbrev pub Refines {ℓ} : (G : Grades) → Image {ℓ} G → Image {ℓ} G → Type (ℓ + 2)
+Refines G D C = (T : Type (ℓ + 1)) × (p : T → C.1.Θ) × (D ≡ pull G C T p)
+
+-- Complete a line of systems when the only missing field is tet.
+abbrev pub finish {ℓ} :
+    (G : Grades) (T : Type (ℓ + 1)) (D : (i : 𝕀) → Image {ℓ} G) (same : (i : 𝕀) → T → (D i).1.Θ)
+    (i : 𝕀)
+    → Type (ℓ + 1)
+finish G T D same i =
+    Tet G T (λ t. (D i).1.A (same i t)) (λ t d m s. (D i).1.f (same i t) s)
+      λ t k d m s l. (D i).1.c (same i t) s l
+
+abbrev pub complete {ℓ} :
+    (G : Grades) (T : Type (ℓ + 1)) (D : (i : 𝕀) → Image {ℓ} G) (same : (i : 𝕀) → T → (D i).1.Θ)
+    → ((t : T) (m : ℕ) → IsSet ((D 1).1.A (same 1 t) m))
+    → (a : finish G T D same 0) (b : finish G T D same 1) → PathP (λ i. finish G T D same i) a b
+complete G T D same sets =
+    prop→path_p (λ i. finish G T D same i)
+      (tet-prop G T (λ t. (D 1).1.A (same 1 t)) (λ t d m s. (D 1).1.f (same 1 t) s)
+        (λ t k d m s l. (D 1).1.c (same 1 t) s l) sets)
+
+mod _ {ℓ} (G : Grades) (law : Laws G) (op : Operation {ℓ}) where
+  abbrev pub next : (S : State {ℓ} (masks G)) → (S.bank.L zero → Type ℓ) → Image {ℓ} (shift G)
+  next S E = image (shift G) (advance G law S E op)
+
+  -- Lift a path of images by carrying the ancillary witnesses along it.
+  mod _ (S : State {ℓ} (masks G)) (E : S.bank.L zero → Type ℓ) (R : Image {ℓ} G)
+      (q : image G S ≡ R) where
+    abbrev pub carry :
+        PathP (λ i. (q i).0.L zero → Type ℓ) E (coe 0 1 (j. (q j).0.L zero → Type ℓ) E)
+    carry i = coe 0 i (j. (q j).0.L zero → Type ℓ) E
+
+    abbrev pub lifted : (i : 𝕀) → State {ℓ} (masks G)
+    lifted i = record {
+      bank = (q i).0;
+      system = (q i).1;
+      names = coe 0 i (j. (t : (q j).1.Θ) (m : ℕ) → IsSet ((q j).1.A t m)) S.names;
+      vertices = coe 0 i (j. Vertices (masks G) (q j).0 (q j).1) S.vertices;
+      adequate =
+          coe 0 i
+            (j.
+              (m : ℕ) (x : (q j).0.L m)
+              → AdequateAt {ℓ, ℓ + 1} (Placements (masks G) (q j).0 (q j).1 m x))
+            S.adequate;
+    }
+
+    abbrev pub renew : next S E ≡ next (lifted 1) (carry 1)
+    renew i = next (lifted i) (carry i)
+
+    -- Read the old boundary and a last slot along the nonconstant
+    -- part of the matching comparison; both use the same old path q.
+    pub last-slot :
+        unfold advance assembled in
+        (m : ℕ) (s : G.T zero (suc m))
+        → PathP (λ i. (x : (renew i).0.L m) → carry i ((q i).0.F s x.0)) (λ x. x.1 s) λ x. x.1 s
+    unfolding advance assembled
+    last-slot m s i x = x.1 s
+
+  -- For a literal pullback the move centre agrees with the pulled
+  -- centre, certificates included. The name-set proofs too may differ.
+  mod _ (C : State {ℓ} (masks G)) (T : Type (ℓ + 1)) (p : T → C.system.Θ) where
+    abbrev pub pulled : System (masks G) C.bank
+    pulled = (pull G (image G C) T p).1
+
+    mod _ (D : State {ℓ} (masks G)) (E : D.bank.L zero → Type ℓ)
+        (q : image G D ≡ pull G (image G C) T p) where
+      abbrev pub family : C.bank.L zero → Type ℓ
+      family = carry D E (pull G (image G C) T p) q 1
+
+      abbrev pub target : State {ℓ} (masks G)
+      target = lifted D E (pull G (image G C) T p) q 1
+
+      abbrev pub restricted : Moves (masks G) C.bank pulled
+      restricted = (v.0, λ r t a. v.1 r (p t) a)
+        where
+          v : Moves (masks G) C.bank C.system
+          v = (moves-contr (masks G) C.bank C.system C.adequate).0
+
+      abbrev pub params : Type (ℓ + 1)
+      params = (next target family).1.Θ
+
+      abbrev pub map⁺ : params → (next C family).1.Θ
+      unfolding advance assembled
+      map⁺ t = (p t.0, t.1)
+
+      abbrev pub moving : (i : 𝕀) → Image {ℓ} (shift G)
+      moving i = image (shift G) (
+          assembled G law
+            (record target { names = λ t m. IsSet-prop (target.names t m) (C.names (p t) m) i })
+            family op (sym ((moves-contr (masks G) C.bank pulled target.adequate).1 restricted) i))
+
+      unfoldable pub compare : next target family ≡ pull (shift G) (next C family) params map⁺
+      unfolding advance assembled ρ⁺ ρ⁺-slot c⁺
+      compare i = ((moving i).0,
+          record (moving i).1 {
+            tet = λ t {n} {k} {d} {m}.
+                complete (shift G) params moving (λ j x. x)
+                  (λ x. (advance G law C family op).names (map⁺ x))
+                  (λ u n' k' d' m' s l r. (moving 0).1.tet u s l r)
+                  (λ u n' k' d' m' s l r. (next C family).1.tet (map⁺ u) s l r) i t n k d m;
+          })
+
+      pub compare-rows : unfold advance assembled in (m : ℕ) → (λ i. (compare i).0.L m) ≡ refl
+      unfolding compare advance assembled
+      compare-rows m = refl
+
+      pub base : Refines (shift G) (next D E) (next C family)
+      base = (params, map⁺, renew D E (pull G (image G C) T p) q ∙ compare)
+
+-- Select alternate grades starting at the current base. At a base
+-- step the old selected rows use double; the new ones use suc ∘ double.
+abbrev pub double : ℕ → ℕ
+double zero = zero
+double (suc m) = suc (suc (double m))
+
+abbrev pub evens : Grades → Grades
+evens G = select G double
+
+mod _ {ℓ} (G : Grades) (law : Laws G) (op : Operation {ℓ}) (S : State {ℓ} (masks G))
+    (E : S.bank.L zero → Type ℓ) where
+  abbrev pub D : State {ℓ} (masks (evens G))
+  D = part G double S
+
+  abbrev pub before-display : State {ℓ} (masks (shift (evens G)))
+  before-display = part (shift G) (λ m. suc (double m)) (advance G law S E op)
+
+  abbrev pub selected : Moves (masks (evens G)) D.bank D.system
+  selected = (λ z. v.0 (record { m = double z.0.m; d = double z.0.d; s = z.0.s; l = z.0.l }, z.1),
+      λ r. v.1 (record { m = double r.m; d = double r.d; s = r.s; l = r.l }))
+    where
+      v : Moves (masks G) S.bank S.system
+      v = (moves-contr (masks G) S.bank S.system S.adequate).0
+
+  mod _ (laws : Laws (evens G)) where
+    abbrev pub along : (i : 𝕀) → Image {ℓ} (shift (evens G))
+    along i = image (shift (evens G)) (
+        assembled (evens G) laws D E op
+          ((moves-contr (masks (evens G)) D.bank D.system D.adequate).1 selected i))
+
+    unfoldable pub commute : image (shift (evens G)) before-display ≡ next (evens G) laws op D E
+    unfolding advance assembled ρ⁺ ρ⁺-slot c⁺
+    commute i = ((along i).0,
+        record (along i).1 {
+          tet = λ t {n} {k} {d} {m}.
+              complete (shift (evens G)) before-display.system.Θ along (λ j x. x)
+                (advance (evens G) laws D E op).names
+                (λ u n' k' d' m' s l r. before-display.system.tet u s l r)
+                (λ u n' k' d' m' s l r. (along 1).1.tet u s l r) i t n k d m;
+        })
+
+    pub commute-rows : unfold advance assembled in (m : ℕ) → (λ i. (commute i).0.L m) ≡ refl
+    unfolding commute advance assembled
+    commute-rows m = refl
+
+    -- A full pair, with an arbitrary display family and the base family
+    -- carried along the incoming path of banks.
+    mod _ (C : State {ℓ} (masks (evens G)))
+        (r : Refines (evens G) (image (evens G) D) (image (evens G) C)) where
+      abbrev pub transferred : C.bank.L zero → Type ℓ
+      transferred = family (evens G) laws op C r.0 r.1 D E r.2
+
+      abbrev pub half-step :
+          Refines
+            (shift (evens G))
+            (image (shift (evens G)) before-display)
+            (next (evens G) laws op C transferred)
+      half-step = (u.0, u.1, commute ∙ u.2)
+        where
+          u :
+              Refines
+                (shift (evens G))
+                (next (evens G) laws op D E)
+                (next (evens G) laws op C transferred)
+          u = base (evens G) laws op C r.0 r.1 D E r.2
+
+      mod _ (B : (advance G law S E op).bank.L zero → Type ℓ)
+          (void : (m : ℕ) → G.T (suc zero) (suc (suc (double m))) → ⊥) where
+        abbrev pub after-display : State {ℓ} (masks (shift (evens G)))
+        after-display =
+            part (shift (shift G)) double
+              (advance (shift G) (shift-laws G law) (advance G law S E op) B op)
+
+        pub pair :
+            Refines
+              (shift (evens G))
+              (image (shift (evens G)) after-display)
+              (next (evens G) laws op C transferred)
+        pair = (after-display.system.Θ, λ t. half-step.1 (p 1 t),
+            display (shift G) (shift-laws G law) (advance G law S E op) B op double void ∙ λ i.
+              pull (shift (evens G)) (half-step.2 i) after-display.system.Θ (p i))
+          where
+            p : (i : 𝕀) → after-display.system.Θ → (half-step.2 i).1.Θ
+            p i t =
+                coe 0 i (j. (half-step.2 j).1.Θ)
+                  (forget (shift G) (shift-laws G law) (advance G law S E op) B op double void t)

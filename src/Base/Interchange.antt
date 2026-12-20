@@ -1,0 +1,85 @@
+-- sst.Base.Interchange — two equivalences of sequential colimits used for the
+-- orbit interchange (sst.Base.Orbit):
+-- * a zigzag P₀ → Q₀ → P₁ → Q₁ → … has the same colimit along the P's and
+--   along the Q's (`zigzag-equiv`); both round trips are one glue back;
+-- * if every transition is an equivalence, then ι 0 : X₀ → colim X is an
+--   equivalence (`ι₀-equiv`), by comparison with the constant sequence.
+
+from sst.Base.ColimitFacts use IsEquiv-htpy, SeqColim-map, SeqColim-map-equiv
+from sst.Base.Sequential use SeqColim, SeqColim-htpy, SeqColim-rec, SeqDiagram, glue, ι
+from std.Equiv use IsEquiv, comp_equiv, comp_iso, id_equiv, iso_to_equiv
+from std.Nat use suc, zero, ℕ
+from std.Path use refl, refl_∙, sym, sym_∙, ∙_sym, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} (P Q : ℕ → Type ℓ) (f : (n : ℕ) → P n → Q n) (g : (n : ℕ) → Q n → P (suc n)) where
+  -- The even and the odd subsequence of the zigzag.
+  abbrev pub zz-even : SeqDiagram {ℓ}
+  zz-even = record { obj = P; map = λ n p. g n (f n p) }
+
+  abbrev pub zz-odd : SeqDiagram {ℓ}
+  zz-odd = record { obj = Q; map = λ n q. f (suc n) (g n q) }
+
+  unfoldable pub zz-f : SeqColim zz-even → SeqColim zz-odd
+  zz-f (ι n p) = ι n (f n p)
+  zz-f (glue n p i) = glue n (f n p) i
+
+  unfoldable pub zz-g : SeqColim zz-odd → SeqColim zz-even
+  zz-g (ι n q) = ι (suc n) (g n q)
+  zz-g (glue n q i) = glue (suc n) (g n q) i
+
+  gf : (y : SeqColim zz-even) → zz-g (zz-f y) ≡ y
+  unfolding zz-f zz-g
+  gf =
+      SeqColim-htpy (λ y. zz-g (zz-f y)) (λ y. y) (λ n p. sym λ i. glue n p i)
+        λ n p. sym_∙ (λ i. glue n p i) ∙ sym (∙_sym λ i. glue (suc n) (g n (f n p)) i)
+
+  fg : (y : SeqColim zz-odd) → zz-f (zz-g y) ≡ y
+  unfolding zz-f zz-g
+  fg =
+      SeqColim-htpy (λ y. zz-f (zz-g y)) (λ y. y) (λ n q. sym λ i. glue n q i)
+        λ n q. sym_∙ (λ i. glue n q i) ∙ sym (∙_sym λ i. glue (suc n) (f (suc n) (g n q)) i)
+
+  pub zigzag-equiv : IsEquiv zz-f
+  zigzag-equiv = (iso_to_equiv record { fun = zz-f; inv = zz-g; rinv = fg; linv = gf }).1
+
+-- The colimit of a constant sequence of identities is its stage.
+mod _ {ℓ} (X : Type ℓ) where
+  abbrev pub const-diagram : SeqDiagram {ℓ}
+  const-diagram = record { obj = λ n. X; map = λ n x. x }
+
+  r : SeqColim const-diagram → X
+  r = SeqColim-rec (λ n x. x, λ n x. refl)
+
+  to : (n : ℕ) (x : X) → ◌≡◌ {A = SeqColim const-diagram} (ι zero x) (ι n x)
+  to zero x = refl
+  to (suc n) x = to n x ∙ λ i. glue n x i
+
+  ι-r : (y : SeqColim const-diagram) → ι zero (r y) ≡ y
+  unfolding r SeqColim-rec to
+  ι-r = SeqColim-htpy (λ y. ι zero (r y)) (λ y. y) to λ n x. sym (refl_∙ _)
+
+  pub const-ι₀-equiv : IsEquiv {B = SeqColim const-diagram} (ι zero)
+  unfolding r SeqColim-rec
+  const-ι₀-equiv = (iso_to_equiv record { fun = ι zero; inv = r; rinv = ι-r; linv = λ x. refl }).1
+
+mod _ {ℓ} (X : SeqDiagram {ℓ}) (eq : (n : ℕ) → IsEquiv (X.map n)) where
+  -- The composite transitions X₀ → X_n.
+  abbrev up : (n : ℕ) → X.obj zero → X.obj n
+  up zero x = x
+  up (suc n) x = X.map n (up n x)
+
+  up-equiv : (n : ℕ) → IsEquiv (up n)
+  unfolding comp_iso
+  up-equiv zero = (id_equiv (X.obj zero)).1
+  up-equiv (suc n) = (comp_equiv (up n, up-equiv n) (X.map n, eq n)).1
+
+  pub ι₀-equiv : IsEquiv {B = SeqColim X} (ι zero)
+  unfolding SeqColim-map comp_iso
+  ι₀-equiv =
+      IsEquiv-htpy
+        (λ x. SeqColim-map {D = const-diagram (X.obj zero)} {E = X} up (λ n x. refl) (ι zero x))
+        (ι zero) (λ x. refl)
+        (comp_equiv (ι zero, const-ι₀-equiv (X.obj zero))
+          (SeqColim-map {D = const-diagram (X.obj zero)} {E = X} up λ n x. refl,
+            SeqColim-map-equiv {D = const-diagram (X.obj zero)} {E = X} (λ n. (up n, up-equiv n))
+              λ n x. refl)).1

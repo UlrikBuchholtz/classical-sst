@@ -1,0 +1,232 @@
+-- sst.Base.SuspColim — the colimit of the constant sequence at Unit
+-- is contractible, and suspension commutes with sequential colimits.
+--
+-- The comparison map `susp-colim : colim (Susp D_n) → Susp (colim D_n)` is the
+-- canonical one. It is an equivalence because precomposition with it is one
+-- (`precompose→equiv`): maps out of either side are, in turn, two poles with a
+-- cocone of paths between them, the poles being cocones over the Unit sequence,
+-- which are points (`cU`).
+
+from sst.Base.Acyclic use IsAcyclic, Susp, Susp-rec, merid, north, retract_contr, south
+from sst.Base.ColimitFacts use IsEquiv-htpy, SeqColim-equiv
+from sst.Base.Precompose use precompose→equiv
+from sst.Base.Sequential use
+    Cocone, SeqColim, SeqColim-rec, SeqColim-up, SeqDiagram, glue, null_transitions→contr,
+    to_cocone, ι
+from std.Equiv use
+    IsContr, IsEquiv, comp_equiv, comp_iso, equiv_to_iso, inv_equiv, iso_to_equiv, Σ_cong_equiv_fst,
+    Σ_cong_equiv_snd, ◌≃◌
+from std.Nat use suc, ℕ
+from std.Path use PathP, ap, fun_ext, refl, sym, ◌≡◌
+
+-- ── The constant sequence at Unit
+
+abbrev pub UnitSeq {ℓ} : SeqDiagram {ℓ}
+UnitSeq = record { obj = λ n. Unit {ℓ}; map = λ n t. t }
+
+pub UnitSeq-contr {ℓ} : IsContr (SeqColim (UnitSeq {ℓ}))
+UnitSeq-contr = null_transitions→contr UnitSeq (λ n. record {}) λ n x. refl
+
+abbrev tt0 : Unit {0}
+tt0 = record {}
+
+-- Cocones over the Unit sequence are points: the constant cocone is an equivalence.
+mod _ {κ} (Z : Type κ) where
+  abbrev pub CU : Type κ
+  CU = Cocone (UnitSeq {0}) Z
+
+  const-colim : Z ≃ (SeqColim (UnitSeq {0}) → Z)
+  const-colim = iso_to_equiv record {
+    fun = λ z y. z;
+    inv = λ g. g UnitSeq-contr.0;
+    rinv = λ g. fun_ext λ y. ap g (sym (UnitSeq-contr.1 y));
+    linv = λ z. refl;
+  }
+
+  -- Its underlying map is z ↦ (λ k t. z, λ k t. refl).
+  pub cU : Z ≃ CU
+  cU = comp_equiv const-colim SeqColim-up
+
+-- ── Suspensions of diagrams
+
+unfoldable pub Susp-map {ℓ ℓ'} : {A : Type ℓ} {B : Type ℓ'} → (A → B) → Susp A → Susp B
+Susp-map f north = north
+Susp-map f south = south
+Susp-map f (merid a i) = merid (f a) i
+
+abbrev pub SuspSeq {ℓ} : SeqDiagram {ℓ} → SeqDiagram {ℓ}
+SuspSeq D = record { obj = λ n. Susp (D.obj n); map = λ n. Susp-map (D.map n) }
+
+-- The universal property of the suspension: two poles and a family of paths.
+mod _ {ℓ κ} {A : Type ℓ} {Z : Type κ} where
+  Susp-η : (F : Susp A → Z) (x : Susp A)
+      → Susp-rec (F north) (F south) (λ a. ap F λ i. merid a i) x ≡ F x
+  unfolding Susp-rec
+  Susp-η F north = refl
+  Susp-η F south = refl
+  Susp-η F (merid a i) = refl
+
+  pub Susp-up : (Susp A → Z) ≃ ((n : Z) × ((s : Z) × (A → n ≡ s)))
+  unfolding Susp-rec
+  Susp-up = iso_to_equiv record {
+    fun = λ F. (F north, (F south, λ a. ap F λ i. merid a i));
+    inv = λ d. Susp-rec d.0 d.1.0 d.1.1;
+    rinv = λ d. refl;
+    linv = λ F. fun_ext (Susp-η F);
+  }
+
+mod _ {ℓ} (D : SeqDiagram {ℓ}) where
+  pub φglue : (n : ℕ) (x : Susp (D.obj n))
+      → Susp-map {B = SeqColim D} (ι n) x
+        ≡ Susp-map {B = SeqColim D} (ι (suc n)) (Susp-map (D.map n) x)
+  unfolding Susp-map
+  φglue n north = refl
+  φglue n south = refl
+  φglue n (merid a i) =
+      let g : ◌≡◌ {A = SeqColim D} (ι n a) (ι (suc n) (D.map n a)) = λ j. glue n a j in
+      λ j. merid (g j) i
+
+  -- The comparison map.
+  unfoldable pub susp-colim : SeqColim (SuspSeq D) → Susp (SeqColim D)
+  susp-colim (ι n x) = Susp-map {B = SeqColim D} (ι n) x
+  susp-colim (glue n x i) = φglue n x i
+
+  mod _ {κ} (Z : Type κ) where
+    -- Two pole cocones and a cocone of paths between them, over the two.
+    abbrev R : CU Z → CU Z → Type (ℓ ⊔ κ)
+    R Nc Sc =
+        (μ : (k : ℕ) → D.obj k → Nc.0 k tt0 ≡ Sc.0 k tt0) × ((k : ℕ) (a : D.obj k)
+          → PathP (λ i. Nc.1 k tt0 i ≡ Sc.1 k tt0 i) (μ k a) (μ (suc k) (D.map k a)))
+
+    abbrev Big : Type (ℓ ⊔ κ)
+    Big = (Nc : CU Z) × ((Sc : CU Z) × R Nc Sc)
+
+    bglue : (b : Big) (k : ℕ) (x : Susp (D.obj k))
+        → Susp-rec (b.0.0 k tt0) (b.1.0.0 k tt0) (b.1.1.0 k) x
+          ≡ Susp-rec
+              (b.0.0 (suc k) tt0)
+              (b.1.0.0 (suc k) tt0)
+              (b.1.1.0 (suc k))
+              (Susp-map (D.map k) x)
+    unfolding Susp-rec Susp-map
+    bglue b k north = b.0.1 k tt0
+    bglue b k south = b.1.0.1 k tt0
+    bglue b k (merid a i) = λ j. b.1.1.1 k a j i
+
+    big→ : Big → Cocone (SuspSeq D) Z
+    big→ b = (λ k. Susp-rec (b.0.0 k tt0) (b.1.0.0 k tt0) (b.1.1.0 k), λ k. bglue b k)
+
+    big← : Cocone (SuspSeq D) Z → Big
+    unfolding Susp-map
+    big← c = ((λ k t. c.0 k north, λ k t. c.1 k north), ((λ k t. c.0 k south, λ k t. c.1 k south),
+        (λ k a i. c.0 k (merid a i), λ k a j i. c.1 k (merid a i) j)))
+
+    η1 : (c : Cocone (SuspSeq D) Z) (k : ℕ) (x : Susp (D.obj k)) → (big→ (big← c)).0 k x ≡ c.0 k x
+    unfolding big→ big← Susp-rec
+    η1 c k north = refl
+    η1 c k south = refl
+    η1 c k (merid a i) = refl
+
+    η2 : (c : Cocone (SuspSeq D) Z) (k : ℕ) (x : Susp (D.obj k))
+        → PathP
+            (λ j. η1 c k x j ≡ η1 c (suc k) (Susp-map (D.map k) x) j)
+            ((big→ (big← c)).1 k x)
+            (c.1 k x)
+    unfolding big→ big← bglue η1 Susp-rec Susp-map
+    η2 c k north = refl
+    η2 c k south = refl
+    η2 c k (merid a i) = refl
+
+    big-equiv : Big ≃ Cocone (SuspSeq D) Z
+    unfolding big→ big← bglue Susp-rec
+    big-equiv = iso_to_equiv record {
+      fun = big→;
+      inv = big←;
+      rinv = λ c j. (λ k x. η1 c k x j, λ k x. η2 c k x j);
+      linv = λ b. refl;
+    }
+
+    -- The chain of equivalences, from maps out of Susp (colim D) to maps out
+    -- of colim (Susp D_n).
+    chain : (Susp (SeqColim D) → Z) ≃ (SeqColim (SuspSeq D) → Z)
+    unfolding cU const-colim comp_iso SeqColim-up to_cocone
+    chain = comp_equiv Susp-up (
+        comp_equiv (Σ_cong_equiv_snd λ n. Σ_cong_equiv_snd λ s. SeqColim-up {D = D} {Z = n ≡ s}) (
+          comp_equiv (Σ_cong_equiv_snd λ n. Σ_cong_equiv_fst (λ Sc. R ((cU Z).0 n) Sc) (cU Z)) (
+            comp_equiv (Σ_cong_equiv_fst (λ Nc. (Sc : CU Z) × R Nc Sc) (cU Z))
+              (comp_equiv big-equiv (inv_equiv SeqColim-up)))))
+
+    -- The chain is precomposition with susp-colim.
+    bF : (Susp (SeqColim D) → Z) → Big
+    unfolding cU comp_iso SeqColim-up const-colim
+    bF F = ((cU Z).0 (F north), ((cU Z).0 (F south), to_cocone λ c. ap F λ i. merid c i))
+
+    Hι : (F : Susp (SeqColim D) → Z) (k : ℕ) (x : Susp (D.obj k))
+        → (big→ (bF F)).0 k x ≡ F (susp-colim (ι k x))
+    unfolding bF big→ Susp-rec Susp-map cU const-colim comp_iso SeqColim-up to_cocone susp-colim
+    Hι F k north = refl
+    Hι F k south = refl
+    Hι F k (merid a i) = refl
+
+    Hg : (F : Susp (SeqColim D) → Z) (k : ℕ) (x : Susp (D.obj k))
+        → PathP
+            (λ i. (big→ (bF F)).1 k x i ≡ F (susp-colim (glue k x i)))
+            (Hι F k x)
+            (Hι F (suc k) (Susp-map (D.map k) x))
+    unfolding bF big→ bglue Hι Susp-rec Susp-map cU const-colim comp_iso SeqColim-up to_cocone
+        susp-colim φglue
+    Hg F k north = λ i j. F (susp-colim (glue k north i))
+    Hg F k south = λ i j. F (susp-colim (glue k south i))
+    Hg F k (merid a i') = λ i j. F (susp-colim (glue k (merid a i') i))
+
+    H : (F : Susp (SeqColim D) → Z) (w : SeqColim (SuspSeq D))
+        → SeqColim-rec (big→ (bF F)) w ≡ F (susp-colim w)
+    unfolding SeqColim-rec
+    H F (ι k x) = Hι F k x
+    H F (glue k x i) = Hg F k x i
+
+    chain-is : (F : Susp (SeqColim D) → Z) → chain.0 F ≡ λ w. F (susp-colim w)
+    unfolding chain bF cU const-colim comp_iso SeqColim-up to_cocone Susp-up Σ_cong_equiv_snd
+        Σ_cong_equiv_fst big-equiv susp-colim
+    chain-is F = fun_ext (H F)
+
+    precomp-equiv :
+        IsEquiv {B = SeqColim (SuspSeq D) → Z} λ (F : Susp (SeqColim D) → Z) w. F (susp-colim w)
+    precomp-equiv =
+        IsEquiv-htpy chain.0 (λ (F : Susp (SeqColim D) → Z) w. F (susp-colim w)) chain-is chain.1
+
+  -- Suspension commutes with sequential colimits.
+  pub susp-colim-equiv : SeqColim (SuspSeq D) ≃ Susp (SeqColim D)
+  susp-colim-equiv = (susp-colim,
+      precompose→equiv susp-colim (precomp-equiv (SeqColim (SuspSeq D)))
+        (precomp-equiv (Susp (SeqColim D))))
+
+  -- So the colimit is acyclic once the colimit of the suspended stages is
+  -- contractible.
+  pub colim-acyclic : IsContr (SeqColim (SuspSeq D)) → IsAcyclic (SeqColim D)
+  unfolding susp-colim susp-colim-equiv
+  colim-acyclic c =
+      retract_contr (equiv_to_iso susp-colim-equiv).inv susp-colim
+        (equiv_to_iso susp-colim-equiv).rinv c
+
+-- A colimit of contractible stages is contractible (compare with
+-- the Unit sequence).
+pub colim-contr {ℓ} : (D : SeqDiagram {ℓ}) → ((n : ℕ) → IsContr (D.obj n)) → IsContr (SeqColim D)
+colim-contr D h =
+    retract_contr (equiv_to_iso e).fun (equiv_to_iso e).inv (equiv_to_iso e).linv UnitSeq-contr
+  where
+    e : SeqColim D ≃ SeqColim (UnitSeq {ℓ})
+    e =
+        SeqColim-equiv {E = UnitSeq {ℓ}}
+          (λ n. iso_to_equiv record {
+            fun = λ x. record {};
+            inv = λ t. (h n).0;
+            rinv = λ t. refl;
+            linv = λ x. sym ((h n).1 x);
+          })
+          λ n x. refl
+
+-- A colimit of acyclic stages is acyclic.
+pub colim-acyclic-stages {ℓ} :
+    (D : SeqDiagram {ℓ}) → ((n : ℕ) → IsAcyclic (D.obj n)) → IsAcyclic (SeqColim D)
+colim-acyclic-stages D h = colim-acyclic D (colim-contr (SuspSeq D) h)

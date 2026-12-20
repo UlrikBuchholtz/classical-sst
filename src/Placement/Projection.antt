@@ -1,0 +1,109 @@
+-- sst.Placement.Projection — certified composition at any retained
+-- target and its projection after forgetting a layer.
+from sst.Placement.Move use Move, cancel, move-contr
+from sst.Placement.Paths use ap-∙
+from sst.Placement.State use Moves, Row, State, moves-contr
+from sst.Placement.Step use Grades, Laws, assembled, c⁺, masks, shift, ρ⁺
+from sst.Placement.Supply use Operation
+from std.Equiv use IsContr, contr→prop
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- Compare paths out of one row, with a prescribed equation at its names.
+mod _ {ℓ} (G : Grades) (S : State {ℓ} (masks G)) (m : ℕ) (K : Type ℓ) (a b : S.bank.L m → K)
+    (z : (θ : S.system.Θ) → S.system.A θ m → K)
+    (p : (θ : S.system.Θ) (u : S.system.A θ m) → z θ u ≡ a (S.system.α θ u))
+    (q : (θ : S.system.Θ) (u : S.system.A θ m) → z θ u ≡ b (S.system.α θ u)) where
+  abbrev pub Tables : Type (ℓ + 1)
+  Tables =
+      Move {R = Unit {0}} (λ _. m) S.bank.L (λ _. K) (λ _. a) (λ _. b) S.system.Θ S.system.A
+        (λ θ j. S.system.α θ) λ _ θ u r. p θ u ∙ r ≡ q θ u
+
+  pub tables-contr : IsContr Tables
+  tables-contr =
+      move-contr {R = Unit {0}} (λ _. m) S.bank.L (λ _. K) (λ _. a) (λ _. b) S.system.Θ S.system.A
+        (λ θ j. S.system.α θ) (λ _ θ u r. p θ u ∙ r ≡ q θ u) (λ _ θ u. cancel (p θ u) (q θ u))
+        S.adequate
+
+-- Any target row k, even when it isn't the current base row.
+mod _ {ℓ} (G : Grades) (S : State {ℓ} (masks G)) {k d m : ℕ} (s : G.T d m) (t : G.T k d) where
+  abbrev pub composition : Type (ℓ + 1)
+  composition =
+      Tables G S m (S.bank.L k) (S.bank.F (G.comp s t)) (λ x. S.bank.F t (S.bank.F s x))
+        (λ θ u. S.system.α θ (S.system.f θ (G.comp s t) u)) (λ θ u. S.system.ρ θ (G.comp s t) u)
+        λ θ u.
+          ap (S.system.α θ) (S.system.c θ s t u)
+          ∙ (S.system.ρ θ t (S.system.f θ s u) ∙ ap (S.bank.F t) (S.system.ρ θ s u))
+
+  pub canonical : IsContr composition
+  canonical =
+      tables-contr G S m (S.bank.L k) (S.bank.F (G.comp s t)) (λ x. S.bank.F t (S.bank.F s x))
+        (λ θ u. S.system.α θ (S.system.f θ (G.comp s t) u)) (λ θ u. S.system.ρ θ (G.comp s t) u)
+        λ θ u.
+          ap (S.system.α θ) (S.system.c θ s t u)
+          ∙ (S.system.ρ θ t (S.system.f θ s u) ∙ ap (S.bank.F t) (S.system.ρ θ s u))
+
+  abbrev pub C : (x : S.bank.L m) → S.bank.F (G.comp s t) x ≡ S.bank.F t (S.bank.F s x)
+  C x = canonical.0.0 (tt, x)
+
+mod _ {ℓ} (G : Grades) (S : State {ℓ} (masks G)) where
+  pub at-base : {d m : ℕ} (s : G.T d m) (t : G.T zero d) (x : S.bank.L m)
+      → (moves-contr (masks G) S.bank S.system S.adequate).0.0
+          (record { m = m; d = d; s = s; l = t }, x)
+        ≡ C G S s t x
+  at-base {d} {m} s t x =
+      let r : Row (masks G) = record { m = m; d = d; s = s; l = t } in
+      let v = (moves-contr (masks G) S.bank S.system S.adequate).0 in
+      ap (λ w. w.0 (tt, x)) ((canonical G S s t).1 (λ z. v.0 (r, z.1), λ _ θ u. v.1 r θ u))
+
+-- Projection of a certificate.
+project {ℓ κ} :
+    {A : Type ℓ} {B : Type κ} (f : A → B) {a b c d e : A} (p : a ≡ b) (q : b ≡ e) (r : a ≡ c)
+    (s : c ≡ d) (t : d ≡ e)
+    → p ∙ q ≡ r ∙ (s ∙ t)
+    → ap f p ∙ ap f q ≡ ap f r ∙ (ap f s ∙ ap f t)
+project f p q r s t h =
+    sym (ap-∙ f p q) ∙ ap (ap f) h ∙ ap-∙ f r (s ∙ t) ∙ ap (λ w. ap f r ∙ w) (ap-∙ f s t)
+
+mod _ {ℓ} (G : Grades) (law : Laws G) (S : State {ℓ} (masks G)) (E : S.bank.L zero → Type ℓ)
+    (op : Operation {ℓ}) (v : Moves (masks G) S.bank S.system) {k d m : ℕ} (s : G.T (suc d) (suc m))
+    (t : G.T (suc k) (suc d)) where
+  abbrev next : State {ℓ} (masks (shift G))
+  next = assembled G law S E op v
+
+  -- Both paths are certified on the NEW names and compared in the OLD
+  -- target. This uses the adequacy of the new placements.
+  abbrev projected : Type (ℓ + 1)
+  unfolding assembled
+  projected =
+      Tables (shift G) next m (S.bank.L (suc k)) (λ x. S.bank.F (G.comp s t) x.0)
+        (λ x. S.bank.F t (S.bank.F s x.0)) (λ θ u. S.system.α θ.0 (S.system.f θ.0 (G.comp s t) u.0))
+        (λ θ u. S.system.ρ θ.0 (G.comp s t) u.0)
+        λ θ u.
+          ap (S.system.α θ.0) (S.system.c θ.0 s t u.0)
+          ∙ (S.system.ρ θ.0 t (S.system.f θ.0 s u.0) ∙ ap (S.bank.F t) (S.system.ρ θ.0 s u.0))
+
+  unique : IsContr projected
+  unfolding assembled
+  unique =
+      tables-contr (shift G) next m (S.bank.L (suc k)) (λ x. S.bank.F (G.comp s t) x.0)
+        (λ x. S.bank.F t (S.bank.F s x.0)) (λ θ u. S.system.α θ.0 (S.system.f θ.0 (G.comp s t) u.0))
+        (λ θ u. S.system.ρ θ.0 (G.comp s t) u.0)
+        λ θ u.
+          ap (S.system.α θ.0) (S.system.c θ.0 s t u.0)
+          ∙ (S.system.ρ θ.0 t (S.system.f θ.0 s u.0) ∙ ap (S.bank.F t) (S.system.ρ θ.0 s u.0))
+
+  pub drop-C :
+      unfold assembled in
+      (x : next.bank.L m) → ap (λ w. w.0) (C (shift G) next s t x) ≡ C G S s t x.0
+  unfolding assembled c⁺ ρ⁺
+  drop-C x =
+      let R = C (shift G) next s t in
+      let new : projected = (λ z. ap (λ w. w.0) (R z.1),
+        λ _ θ u.
+          project (λ w. w.0) (next.system.ρ θ (G.comp s t) u) (R (next.system.α θ u))
+            (ap (next.system.α θ) (next.system.c θ s t u)) (next.system.ρ θ t (next.system.f θ s u))
+            (ap (next.bank.F t) (next.system.ρ θ s u))
+            ((canonical (shift G) next s t).0.1 tt θ u)) in
+      let old : projected = (λ z. C G S s t z.1.0, λ _ θ u. (canonical G S s t).0.1 tt θ.0 u.0) in
+      ap (λ w. w.0 (tt, x)) (contr→prop unique new old)

@@ -1,0 +1,16 @@
+-- sst.BlockSupply — the block telescope S(d) of a labelled set d,
+-- its names L, acyclicity of S(d)
+-- (given the finite-join criterion), and for discrete carrier and surjective
+-- labels the block placement theorem Σ s : S(d), Mark_y(L s) ≃ S(d).
+-- Axiom-free.
+
+-- Complements R(A, a) of finitely many names and their labelled equivalences.
+pub mod Complement
+-- The telescope C_n, S(d), the names L, and component membership.
+pub mod Telescope
+-- The placement theorem.
+pub mod Placement
+-- Acyclicity of S(d) from pattern (i) of the criterion.
+pub mod Acyclic
+-- Example: recovering two distinct pins at the same label.
+pub mod Test

@@ -1,0 +1,8 @@
+-- sst.Lab — small labelled sets in X : Type ℓ form Lab X : Type (ℓ + 1).
+
+-- Bijections on ℕ: parity and pairing.
+pub mod Nat
+-- Lab X, its paths, marked placements Mark_y and their transport.
+pub mod Paths
+-- Labelled sum ⊕, copies ℕ·, and their bijections as paths in Lab X.
+pub mod Sum

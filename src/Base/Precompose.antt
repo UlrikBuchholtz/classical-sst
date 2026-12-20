@@ -1,0 +1,25 @@
+-- sst.Base.Precompose — a map is an equivalence when precomposition with it
+-- is an equivalence on maps into its domain and into its codomain (the
+-- Yoneda argument by which universal properties give equivalences).
+
+from std.Equiv use IsEquiv, contr→prop, iso_to_equiv
+from std.Path use ap, fun_ext⁻, refl, ◌≡◌
+
+mod _ {ℓ ℓ'} {X : Type ℓ} {Y : Type ℓ'} (f : X → Y)
+    (eX : IsEquiv {A = Y → X} {B = X → X} λ F x. F (f x))
+    (eY : IsEquiv {A = Y → Y} {B = X → Y} λ F x. F (f x)) where
+  -- The preimage of the identity under precomposition: a retraction of f.
+  g : Y → X
+  g = (eX λ x. x).0.0
+
+  gf : ◌≡◌ {A = X → X} (λ x. g (f x)) λ x. x
+  unfolding g
+  gf = (eX λ x. x).0.1
+
+  -- f ∘ g and the identity both precompose to f, so they agree.
+  fg : ◌≡◌ {A = Y → Y} (λ y. f (g y)) λ y. y
+  fg = ap (λ w. w.0) (contr→prop (eY f) (λ y. f (g y), ap (λ h x. f (h x)) gf) (λ y. y, refl))
+
+  pub precompose→equiv : IsEquiv f
+  precompose→equiv =
+      (iso_to_equiv record { fun = f; inv = g; rinv = fun_ext⁻ fg; linv = fun_ext⁻ gf }).1

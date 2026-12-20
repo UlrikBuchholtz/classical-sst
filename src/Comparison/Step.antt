@@ -1,0 +1,29 @@
+-- sst.Comparison.Step — the analogue of Target.next_comparison
+-- for matching types. After a renewal step the
+-- matching type at a point (X, E) is a row-one list x with a value of E at
+-- each restriction r t x (Placement.Step.L⁺ 0). Given, as data, the
+-- comparison c at the previous grade, a comparison b of row one, a path
+-- from each restriction to a face F t x (the literal move), and the
+-- faces of c computed on b, the matching type is the type of lists in the
+-- comparison target with values of the pulled-back family on their faces.
+-- Comparison.Run makes the same moves at height 2, with the faces of
+-- T = Tag 2 3 written out as a tuple to meet Target.B₃.
+
+from sst.Comparison.Equivs use subst_equiv, Π_equiv, Σ_over
+from std.Equiv use equiv_to_iso, ◌≃◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+mod _ {ℓ ℓ' κ τ} {T : Type τ} {L L₀ : Type ℓ} {W B : Type ℓ'} (E : L₀ → Type κ) (r F : T → L → L₀)
+    (fix : (t : T) (x : L) → r t x ≡ F t x) (c : L₀ ≃ B) (b : L ≃ W) (φ : T → W → B)
+    (faces : (t : T) (x : L) → c.0 (F t x) ≡ φ t (b.0 x)) where
+  -- The family pulled back to the comparison target.
+  abbrev pub E' : B → Type κ
+  E' y = E ((equiv_to_iso c).inv y)
+
+  -- The path along which a value at a restriction is carried.
+  pub carry : (t : T) (x : L) → r t x ≡ (equiv_to_iso c).inv (φ t (b.0 x))
+  carry t x = fix t x ∙ (sym ((equiv_to_iso c).linv (F t x)) ∙ ap (equiv_to_iso c).inv (faces t x))
+
+  unfoldable pub next_matching :
+      ((x : L) × ((t : T) → E (r t x))) ≃ ((w : W) × ((t : T) → E' (φ t w)))
+  next_matching = Σ_over (λ w. (t : T) → E' (φ t w)) b λ x. Π_equiv λ t. subst_equiv E (carry t x)

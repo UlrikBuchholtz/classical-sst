@@ -1,0 +1,130 @@
+-- sst.Cat.NerveInstances — nerves of Δ₊ and of the category of sets.
+-- The supply operation is a parameter.
+
+from sst.Cat.Level2 use equiv-contr⁻
+from sst.Cat.Nerve use N, N1, N2, NN, nerve
+from sst.Cat.NerveCore use Precat
+from sst.Cat.Segal use IsComplete, IsSemiSegal, X₂, as-Tr₂
+from sst.Cat.Splits use tag-diag, tag-le
+from sst.Cat.Univalent use IsIso-prop, Iso, Units, Univalent, contr→univalent, idiso, prop-equiv
+from sst.Placement.Supply use Operation
+from sst.Tags.Columns use Tag, id, ◌∘◌
+from sst.Tags.Finite use tags-set
+from std.Equiv use
+    IsEquiv-prop, comp_equiv, equiv_to_iso, iso_to_equiv, Σ_cong_equiv_snd, Σ_contr, ◌≃◌
+from std.HLevel use Π_set, Σ_prop_path
+from std.HProp use IsSet-prop
+from std.Logic use Lift
+from std.Nat use le_antisymm, ℕ
+from std.Path use ap, path_j', refl, subst, sym, ◌≡◌
+from std.Univalence use equiv_contr, ua
+
+-- ── Δ₊: finite ordinals and order-preserving injections (tags)
+
+pub Δ₊ : Precat {0}
+Δ₊ = record {
+  Ob = ℕ;
+  Hom = λ m n. Tag m n;
+  hom-set = λ m n. tags-set m n;
+  comp = λ h g. h ∘ g;
+  assoc = λ h g f. refl;
+}
+
+pub Δ₊-units : Units Δ₊
+unfolding Δ₊
+Δ₊-units = record { id = λ a. id; idl = λ f. refl; idr = λ f. refl }
+
+-- Isomorphisms of Δ₊ are identities, so Δ₊ is univalent.
+pub Δ₊-univalent : Univalent Δ₊ Δ₊-units
+unfolding Δ₊ Δ₊-units
+Δ₊-univalent = contr→univalent Δ₊ Δ₊-units λ b. ((b, idiso Δ₊ Δ₊-units b),
+    λ w.
+      path_j'
+        (λ a p.
+          (f : Tag a b) (i : (g : Tag b a) × ((g ∘ f ≡ id) × (f ∘ g ≡ id)))
+          → ◌≡◌ {A = (a' : ℕ) × Iso Δ₊ Δ₊-units a' b} (a, (f, i)) (b, idiso Δ₊ Δ₊-units b))
+        (λ f i k. (b,
+          Σ_prop_path (IsIso-prop Δ₊ Δ₊-units) {u = (f, i)} {v = idiso Δ₊ Δ₊-units b}
+            (sym (tag-diag b f)) k))
+        (le_antisymm (tag-le w.0 b w.1.0) (tag-le b w.0 w.1.1.0)) w.1.0 w.1.1)
+
+mod _ (op : Operation {0}) where
+  -- N(Δ₊) is semi-Segal and complete.
+  pub Δ₊-semi-segal : IsSemiSegal op (nerve op Δ₊)
+  Δ₊-semi-segal = N1 op Δ₊
+
+  pub Δ₊-complete : IsComplete op (nerve op Δ₊)
+  unfolding N NN nerve X₂ as-Tr₂
+  Δ₊-complete = (N2 op Δ₊ Δ₊-units).1 Δ₊-univalent
+
+-- ── Sets: the category of small sets, in the next universe
+
+mod _ {ℓ} where
+  abbrev pub SetOb : Type (ℓ + 1)
+  SetOb = (A : Type ℓ) × IsSet A
+
+  abbrev pub SetHom : SetOb → SetOb → Type (ℓ + 1)
+  SetHom A B = Lift {ℓ, ℓ + 1} (A.0 → B.0)
+
+  pub SetHom-set : (A B : SetOb) → IsSet (SetHom A B)
+  SetHom-set A B x y p q = λ k i. record {
+    lower = Π_set (λ a. B.1) x.lower y.lower (λ j. (p j).lower) (λ j. (q j).lower) k i;
+  }
+
+  abbrev pub SetC : Precat {ℓ + 1}
+  SetC = record {
+    Ob = SetOb;
+    Hom = SetHom;
+    hom-set = SetHom-set;
+    comp = λ h g. record { lower = λ a. h.lower (g.lower a) };
+    assoc = λ h g f. refl;
+  }
+
+  abbrev pub SetC-units : Units SetC
+  SetC-units = record { id = λ A. record { lower = λ a. a }; idl = λ f. refl; idr = λ f. refl }
+
+  -- Isomorphisms of sets are equivalences.
+  iso≃equiv : (A B : SetOb) → Iso SetC SetC-units A B ≃ (A.0 ≃ B.0)
+  iso≃equiv A B =
+      comp_equiv
+        (Σ_cong_equiv_snd λ f.
+          prop-equiv (IsIso-prop SetC SetC-units {a = A} {b = B} f) (IsEquiv-prop f.lower)
+            (λ i.
+              (iso_to_equiv record {
+                fun = f.lower;
+                inv = i.0.lower;
+                rinv = λ b. ap (λ k. k.lower b) i.1.1;
+                linv = λ a. ap (λ k. k.lower a) i.1.0;
+              }).1)
+            λ e. (record { lower = (equiv_to_iso (f.lower, e)).inv },
+              (λ j. record { lower = λ a. (equiv_to_iso (f.lower, e)).linv a j },
+              λ j. record { lower = λ b. (equiv_to_iso (f.lower, e)).rinv b j })))
+        (iso_to_equiv record {
+          fun = λ w. (w.0.lower, w.1);
+          inv = λ w. (record { lower = w.0 }, w.1);
+          rinv = λ w. refl;
+          linv = λ w. refl;
+        })
+
+  reassoc : (B : SetOb) → ((A : SetOb) × (A.0 ≃ B.0)) ≃ ((p : (A : Type ℓ) × (A ≃ B.0)) × IsSet p.0)
+  reassoc B = iso_to_equiv record {
+    fun = λ w. ((w.0.0, w.1), w.0.1);
+    inv = λ w. ((w.0.0, w.1), w.0.1);
+    rinv = λ w. refl;
+    linv = λ w. refl;
+  }
+
+  -- Sets are univalent (std.Univalence).
+  pub SetC-univalent : Univalent SetC SetC-units
+  SetC-univalent = contr→univalent SetC SetC-units λ B.
+      equiv-contr⁻ (comp_equiv (Σ_cong_equiv_snd λ A. iso≃equiv A B) (reassoc B))
+        (Σ_contr (equiv_contr B.0) λ p. (subst IsSet (sym (ua p.1)) B.1, λ s. IsSet-prop s _))
+
+  mod _ (op : Operation {ℓ + 1}) where
+    -- N(Set_ℓ) is semi-Segal and complete, in the next universe.
+    pub Set-semi-segal : IsSemiSegal op (nerve op SetC)
+    Set-semi-segal = N1 op SetC
+
+    pub Set-complete : IsComplete op (nerve op SetC)
+    unfolding N NN nerve X₂ as-Tr₂
+    Set-complete = (N2 op SetC SetC-units).1 SetC-univalent

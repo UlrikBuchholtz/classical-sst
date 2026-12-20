@@ -1,0 +1,61 @@
+-- sst.Placement.Adequacy — closure of adequacy under retracts, isomorphisms,
+-- contractible types and Σ. Adequacy of P at κ says that the constant
+-- maps (x ≡ y) → (P → x ≡ y) are equivalences for X : Type κ. Their
+-- fibres are the types contracted in `AdequateAt`.
+
+from sst.Placement.Supply use AdequateAt
+from std.Equiv use IsContr, Iso, iso_to_equiv
+from std.Path use ap, fun_ext, fun_ext⁻, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {κ μ} {P : Type μ} (ad : AdequateAt {κ, μ} P) where
+  -- The inverse of the constant map, and its two laws.
+  abbrev pub descend : {X : Type κ} {x y : X} → (P → x ≡ y) → x ≡ y
+  descend {X} {x} {y} u = (ad X x y u).0.0
+
+  pub descend-const : {X : Type κ} {x y : X} (u : P → x ≡ y) → (λ p. descend u) ≡ u
+  descend-const {X} {x} {y} u = (ad X x y u).0.1
+
+  pub descend-refl : {X : Type κ} {x y : X} (q : x ≡ y) → descend (λ p. q) ≡ q
+  descend-refl {X} {x} {y} q = sym (
+      ap (λ (f : (r : x ≡ y) × (◌≡◌ {A = P → x ≡ y} (λ p. r) λ p. q)). f.0)
+        ((ad X x y λ p. q).1 (q, refl)))
+
+-- An isomorphism between the paths and the families of paths is adequacy.
+pub iso→adequate {κ μ} : {P : Type μ}
+    → ((X : Type κ) (x y : X)
+        → (d : (P → x ≡ y) → x ≡ y) × ((u : P → x ≡ y) → (λ p. d u) ≡ u)
+          × ((q : x ≡ y) → d (λ p. q) ≡ q))
+    → AdequateAt {κ, μ} P
+iso→adequate {P = P} e X x y =
+    (iso_to_equiv {A = x ≡ y} {B = P → x ≡ y}
+      record { fun = λ q p. q; inv = (e X x y).0; rinv = (e X x y).1; linv = (e X x y).2 }).1
+
+-- A retract of an adequate type is adequate.
+pub retract_adequate {κ μ ν} : {P : Type μ} {Q : Type ν} (r : P → Q) (b : Q → P)
+    → ((q : Q) → r (b q) ≡ q)
+    → AdequateAt {κ, μ} P
+    → AdequateAt {κ, ν} Q
+retract_adequate r b h ad = iso→adequate λ X x y. (λ u. descend ad λ p. u (r p),
+    λ u. (λ i q. descend-const ad (λ p. u (r p)) i (b q)) ∙ λ i q. u (h q i),
+    λ q. descend-refl ad q)
+
+-- Adequacy moves backwards along an isomorphism.
+pub iso_adequate {κ μ ν} :
+    {P : Type μ} {Q : Type ν} → Iso P Q → AdequateAt {κ, ν} Q → AdequateAt {κ, μ} P
+iso_adequate e = retract_adequate e.inv e.fun e.linv
+
+-- Contractible types are adequate.
+pub contr_adequate {κ μ} : {P : Type μ} → IsContr P → AdequateAt {κ, μ} P
+contr_adequate c =
+    iso→adequate λ X x y. (λ u. u c.0, λ u. fun_ext λ p. ap u (sym (c.1 p)), λ q. refl)
+
+-- The Σ rule: descend over each fibre, then over the base.
+pub Σ_adequate {κ μ ν} : {P : Type μ} {D : P → Type ν}
+    → AdequateAt {κ, μ} P
+    → ((p : P) → AdequateAt {κ, ν} (D p))
+    → AdequateAt {κ, μ ⊔ ν} ((p : P) × D p)
+Σ_adequate ad bd = iso→adequate λ X x y. (λ u. descend ad λ p. descend (bd p) λ e. u (p, e),
+    λ u. fun_ext λ w.
+      fun_ext⁻ (descend-const ad λ p. descend (bd p) λ e. u (p, e)) w.0
+      ∙ fun_ext⁻ (descend-const (bd w.0) λ e. u (w.0, e)) w.1,
+    λ q. ap (descend ad) (fun_ext λ p. descend-refl (bd p) q) ∙ descend-refl ad q)

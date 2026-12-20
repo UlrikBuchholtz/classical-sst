@@ -1,0 +1,67 @@
+-- sst.Base.ColimitFamilies — facts about sequential colimits used by the
+-- block placement theorem: homotopic
+-- transitions, flattening for an arbitrary family, and contractible colimits
+-- of sequences of propositions.
+
+from sst.Base.Acyclic use retract_contr
+from sst.Base.Flattening use fam, flattening-equiv, total
+from sst.Base.Sequential use
+    SeqColim, SeqColim-elim, SeqDiagram, glue, null_transitions→contr, shift, shift-equiv, ι
+from std.Equiv use IsContr, Iso, comp_equiv, equiv_to_iso, inv_equiv, Σ_cong_equiv_snd, ◌≃◌
+from std.Nat use suc, zero, ℕ
+from std.Path use refl, sym, transport, ◌≡◌
+from std.Univalence use path_to_equiv, ua-path_to_equiv
+
+-- The diagram of the pairs (x, w), w : A n x, at two levels.
+abbrev pub Σdiag {ℓ κ} : (D : SeqDiagram {ℓ}) (A : (n : ℕ) → D.obj n → Type κ)
+    → ((n : ℕ) (x : D.obj n) → A n x → A (suc n) (D.map n x))
+    → SeqDiagram {ℓ ⊔ κ}
+Σdiag D A a = record { obj = λ n. (x : D.obj n) × A n x; map = λ n w. (D.map n w.0, a n w.0 w.1) }
+
+-- ── Homotopic transitions
+
+mod _ {ℓ} (D : SeqDiagram {ℓ}) (f : (n : ℕ) → D.obj n → D.obj (suc n))
+    (h : (n : ℕ) (x : D.obj n) → D.map n x ≡ f n x) where
+  pub SeqColim-htpy-maps : SeqColim D ≃ SeqColim (record { obj = D.obj; map = f })
+  SeqColim-htpy-maps = path_to_equiv λ i. SeqColim (record { obj = D.obj; map = λ n x. h n x i })
+
+-- ── Flattening for an arbitrary family
+
+-- Σ u, Q u is the colimit of the pairs (x, y : Q (ι n x)), with transitions
+-- given by any g homotopic to transport along the glue.
+mod _ {ℓ κ} (D : SeqDiagram {ℓ}) (Q : SeqColim D → Type κ)
+    (g : (n : ℕ) (x : D.obj n) → Q (ι n x) → Q (ι (suc n) (D.map n x)))
+    (hg : (n : ℕ) (x : D.obj n) (y : Q (ι n x)) → transport (λ i. Q (glue n x i)) y ≡ g n x y) where
+  abbrev E : (n : ℕ) → D.obj n → Type κ
+  E n x = Q (ι n x)
+
+  abbrev e : (n : ℕ) (x : D.obj n) → E n x ≃ E (suc n) (D.map n x)
+  e n x = path_to_equiv λ i. Q (glue n x i)
+
+  fam-path : (u : SeqColim D) → fam D E e u ≡ Q u
+  fam-path = SeqColim-elim (λ n x. refl, λ n x i k. ua-path_to_equiv (λ i'. Q (glue n x i')) k i)
+
+  abbrev pub Σdiag-fam : SeqDiagram {ℓ ⊔ κ}
+  Σdiag-fam = Σdiag D E g
+
+  pub flattening-fam : ((u : SeqColim D) × Q u) ≃ SeqColim Σdiag-fam
+  unfolding path_to_equiv
+  flattening-fam = comp_equiv (Σ_cong_equiv_snd λ u. path_to_equiv λ i. sym (fam-path u) i) (
+      comp_equiv (inv_equiv (flattening-equiv D E e)) (
+        SeqColim-htpy-maps (total D E e) (λ n w. (D.map n w.0, g n w.0 w.1))
+          λ n w i. (D.map n w.0, hg n w.0 w.1 i)))
+
+-- ── A sequence of propositions with a point has a contractible colimit
+
+mod _ {ℓ} where
+  pts : (D : SeqDiagram {ℓ}) → D.obj zero → (n : ℕ) → D.obj (suc n)
+  pts D x zero = D.map zero x
+  pts D x (suc n) = D.map (suc n) (pts D x n)
+
+  pub prop_seq_contr :
+      (D : SeqDiagram {ℓ}) → ((n : ℕ) → IsProp (D.obj n)) → (k : ℕ) → D.obj k → IsContr (SeqColim D)
+  prop_seq_contr D h zero x =
+      null_transitions→contr D (pts D x) λ n y. h (suc n) (D.map n y) (pts D x n)
+  prop_seq_contr D h (suc k) x =
+      let I : Iso (SeqColim (shift D)) (SeqColim D) = equiv_to_iso (shift-equiv D) in
+      retract_contr I.inv I.fun I.rinv (prop_seq_contr (shift D) (λ n. h (suc n)) k x)

@@ -1,0 +1,46 @@
+-- sst.Placement.Paths — small path lemmas for the renewal step: transport
+-- along three paths, dependent paths in fibres of a map into a set, sliding a
+-- transport across a dependent path. None of them uses an axiom.
+
+from std.Equiv use Iso, PathP-Iso-Path, comp_iso, inv_iso, path_to_iso
+from std.HLevel use prop→path_p
+from std.Path use PathP, ap, path_j, subst, subst-∙, subst⁻¹, subst⁻¹_refl, sym, ∙_refl, ◌∙◌, ◌≡◌
+
+-- ap of a composite.
+unfoldable pub ap-∙ {ℓ ℓ'} :
+    {A : Type ℓ} {B : Type ℓ'} (f : A → B) {x y z : A} (p : x ≡ y) (q : y ≡ z)
+    → ap f (p ∙ q) ≡ ap f p ∙ ap f q
+ap-∙ f p q =
+    path_j (λ z q. ap f (p ∙ q) ≡ ap f p ∙ ap f q) (ap (ap f) (∙_refl p) ∙ sym (∙_refl (ap f p))) q
+
+-- Transport along three paths in a row depends only on their composite.
+unfoldable pub subst₃-path {ℓ ℓ'} :
+    {X : Type ℓ} (E : X → Type ℓ') {x x₁ x₂ y₁ y₂ z : X} (p₁ : x ≡ x₁) (p₂ : x₁ ≡ x₂) (p₃ : x₂ ≡ z)
+    (q₁ : x ≡ y₁) (q₂ : y₁ ≡ y₂) (q₃ : y₂ ≡ z)
+    → p₁ ∙ (p₂ ∙ p₃) ≡ q₁ ∙ (q₂ ∙ q₃)
+    → (u : E x) → subst E p₃ (subst E p₂ (subst E p₁ u)) ≡ subst E q₃ (subst E q₂ (subst E q₁ u))
+subst₃-path E p₁ p₂ p₃ q₁ q₂ q₃ h u =
+    sym (subst-∙ E p₁ (p₂ ∙ p₃) u ∙ subst-∙ E p₂ p₃ (subst E p₁ u))
+    ∙ (ap (λ r. subst E r u) h ∙ (subst-∙ E q₁ (q₂ ∙ q₃) u ∙ subst-∙ E q₂ q₃ (subst E q₁ u)))
+
+-- In the fibres of a map into a set, a dependent path is a path of first
+-- components.
+unfoldable pub fibre-path_p {ℓ ℓ'} : {B : Type ℓ} {A : Type ℓ'} (g : B → A)
+    → IsSet A
+    → (a : 𝕀 → A) {b₀ b₁ : B} (e₀ : g b₀ ≡ a 0) (e₁ : g b₁ ≡ a 1) (q : b₀ ≡ b₁)
+    → PathP (λ i. (b : B) × (g b ≡ a i)) (b₀, e₀) (b₁, e₁)
+fibre-path_p g sA a e₀ e₁ q = λ i. (q i, prop→path_p (λ j. g (q j) ≡ a j) (sA _ _) e₀ e₁ i)
+
+-- A transport before a dependent path slides to a transport back after it.
+pub pathp-slide {ℓ ℓ'} :
+    {X : Type ℓ} (E : X → Type ℓ') {x y z : X} (π : x ≡ y) (σ : y ≡ z) (u : E x) (v : E z)
+    → Iso (PathP (λ i. E (σ i)) (subst E π u) v) (PathP (λ i. E (π i)) u (subst⁻¹ E σ v))
+pathp-slide E {y = y} π σ u v =
+    path_j
+      (λ z σ.
+        (v : E z)
+        → Iso (PathP (λ i. E (σ i)) (subst E π u) v) (PathP (λ i. E (π i)) u (subst⁻¹ E σ v)))
+      (λ w.
+        comp_iso (inv_iso (PathP-Iso-Path (λ i. E (π i)) u w))
+          (path_to_iso (ap (λ t. PathP (λ i. E (π i)) u t) (sym (subst⁻¹_refl E w)))))
+      σ v

@@ -1,0 +1,189 @@
+-- sst.Comparison.Centre — the centre comparison at grade one: after
+-- one step from a vertex state along the literal move, the move at the
+-- centre of the contraction has the natural table, a transport by
+-- subst_refl at each slot. The certificate of that table is checked slot by
+-- slot with Comparison.Coherence. From it follows the coherence `star` of
+-- the centre across rows at any move with a path to the literal one, which
+-- Run uses at the centre of the first contraction (Vertex.compare).
+
+from sst.Comparison.Coherence use
+    cong₂∙, lit-cert, lit-cert-sym, perk, scoh, star-slot, κ-cert, κ-tri
+from sst.Placement.Iteration use columns, columns-laws
+from sst.Placement.Paths use ap-∙, fibre-path_p
+from sst.Placement.State use Moves, Row, State, moves-contr
+from sst.Placement.Step use
+    A⁺, F⁺, Grades, Laws, L⁺, adequate⁺, bank⁺, c⁺, f⁺, masks, shift, system⁺, Θ⁺, α⁺, ρ⁺, ρ⁺-slot
+from sst.Placement.Supply use Enough, Operation, Supply
+from sst.Placement.Vertex use
+    Good, Good-prop, literal, start_adequate, start_names, start_system, start_vertices, vertex_bank
+from sst.Tags.Columns use Tag, ◌∘◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, path_j', refl, refl_∙, subst, subst_refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub 𝔾 : Grades
+𝔾 = columns λ n. suc n
+
+abbrev pub law : Laws 𝔾
+law = columns-laws λ n. suc n
+
+mod _ {ℓ} (op : Operation {ℓ}) (X : Type ℓ) (S : Supply X) (enough : Enough S)
+    (E : (Tag zero (suc zero) → X) → Type ℓ) where
+  abbrev pub st₀ : State {ℓ} (masks 𝔾)
+  st₀ = record {
+    bank = vertex_bank (masks 𝔾) X;
+    system = start_system (masks 𝔾) law.P-set law.mono law.P-finite S;
+    names = start_names (masks 𝔾) law.P-set law.mono law.P-finite S;
+    vertices = start_vertices (masks 𝔾) law.P-set law.mono law.P-finite S;
+    adequate = start_adequate (masks 𝔾) law.P-set law.mono law.P-finite S enough;
+  }
+
+  abbrev pub lit : Moves (masks 𝔾) st₀.bank st₀.system
+  lit = literal (masks 𝔾) law.P-set law.mono law.P-finite S
+
+  -- The certificate of the natural table at one slot k.
+  pub perslot :
+      unfold literal ρ⁺ c⁺ in
+      (r : Row (masks (shift 𝔾))) (p : Θ⁺ 𝔾 law st₀ E op) (u : A⁺ 𝔾 law st₀ E op p r.m)
+      (k : Tag 1 2)
+      → (λ i. (ρ⁺ 𝔾 law st₀ E op lit p (r.s ∘ r.l) u i).1 k)
+          ∙ ap (subst E refl) (sym (subst_refl E ((α⁺ 𝔾 law st₀ E op lit p u).1 (r.s ∘ (r.l ∘ k)))))
+        ≡ (λ i. (α⁺ 𝔾 law st₀ E op lit p (c⁺ 𝔾 law st₀ E op p r.s r.l u i)).1 k)
+          ∙ ((λ i. (ρ⁺ 𝔾 law st₀ E op lit p r.l (f⁺ 𝔾 law st₀ E op p r.s u) i).1 k) ∙ λ i.
+              subst E refl ((ρ⁺ 𝔾 law st₀ E op lit p r.s u i).1 (r.l ∘ k)))
+  unfolding literal ρ⁺ ρ⁺-slot c⁺ fibre-path_p
+  perslot r p u k =
+      perk E (lit-cert _) (lit-cert-sym _) y₀ (ap α e) (ap α (e ∙ c₁)) (ap α ((e ∙ c₂) ∙ c₃))
+        (ap α (e ∙ c₂)) (ap-∙ α e c₁) (ap-∙ α (e ∙ c₂) c₃) (ap-∙ α e c₂) σS
+        (scoh (λ x. Good (masks 𝔾) law.P-set law.mono law.P-finite {N = S.N p.0} {m = zero} x)
+          (λ x. Good-prop (masks 𝔾) law.P-set law.mono law.P-finite {N = S.N p.0} {m = zero} x)
+          (st₀.names p.0 zero) (λ x t. S.h p.0 (x t)) (st₀.system.f p.0 (r.s ∘ (r.l ∘ k)) u.0).0
+          (fresh.h p.1 (u.1 (r.s ∘ (r.l ∘ k))).0).0 (st₀.system.f p.0 (r.s ∘ (r.l ∘ k)) u.0).1
+          (st₀.system.f p.0 k (st₀.system.f p.0 (r.s ∘ r.l) u.0)).1
+          (st₀.system.f p.0 (r.l ∘ k) (st₀.system.f p.0 r.s u.0)).1
+          (st₀.system.f p.0 k (st₀.system.f p.0 r.l (st₀.system.f p.0 r.s u.0))).1 e (λ i. (c₁ i).1)
+          (λ i. (c₂ i).1) (λ i. (c₃ i).1)
+          (λ i. (st₀.system.f p.0 k (st₀.system.c p.0 r.s r.l u.0 i)).1)
+          λ i. ((c⁺ 𝔾 law st₀ E op p r.s r.l u i).1 k).1)
+    where
+      α : st₀.system.A p.0 zero → Tag zero (suc zero) → X
+      α = st₀.system.α p.0
+
+      fresh : Supply ((x : st₀.system.A p.0 zero) × E (st₀.system.α p.0 x))
+      fresh = (op ((x : st₀.system.A p.0 zero) × E (st₀.system.α p.0 x))).0
+
+      e : (fresh.h p.1 (u.1 (r.s ∘ (r.l ∘ k))).0).0 ≡ st₀.system.f p.0 (r.s ∘ (r.l ∘ k)) u.0
+      e = (u.1 (r.s ∘ (r.l ∘ k))).1
+
+      y₀ : E (α (fresh.h p.1 (u.1 (r.s ∘ (r.l ∘ k))).0).0)
+      y₀ = (fresh.h p.1 (u.1 (r.s ∘ (r.l ∘ k))).0).1
+
+      c₁ :
+          st₀.system.f p.0 (r.s ∘ (r.l ∘ k)) u.0
+          ≡ st₀.system.f p.0 k (st₀.system.f p.0 (r.s ∘ r.l) u.0)
+      c₁ = st₀.system.c p.0 (r.s ∘ r.l) k u.0
+
+      c₂ :
+          st₀.system.f p.0 (r.s ∘ (r.l ∘ k)) u.0
+          ≡ st₀.system.f p.0 (r.l ∘ k) (st₀.system.f p.0 r.s u.0)
+      c₂ = st₀.system.c p.0 r.s (r.l ∘ k) u.0
+
+      c₃ :
+          st₀.system.f p.0 (r.l ∘ k) (st₀.system.f p.0 r.s u.0)
+          ≡ st₀.system.f p.0 k (st₀.system.f p.0 r.l (st₀.system.f p.0 r.s u.0))
+      c₃ = st₀.system.c p.0 r.l k (st₀.system.f p.0 r.s u.0)
+
+      σS : ap α (e ∙ c₁) ≡ ap α ((e ∙ c₂) ∙ c₃)
+      σS = λ i. ap α ((c⁺ 𝔾 law st₀ E op p r.s r.l u i).1 k).1
+
+  -- The natural table at stage one: at each slot, the value carried by
+  -- subst_refl into the extra transport of the composite restriction.
+  abbrev pub wtab : (z : (r : Row (masks (shift 𝔾))) × L⁺ 𝔾 law st₀ E op lit r.m)
+      → F⁺ 𝔾 law st₀ E op lit (z.0.s ∘ z.0.l) z.1
+        ≡ F⁺ 𝔾 law st₀ E op lit z.0.l (F⁺ 𝔾 law st₀ E op lit z.0.s z.1)
+  unfolding literal
+  wtab z = λ i. (λ v. z.1.0 (z.0.s ∘ (z.0.l ∘ v)),
+      λ k. ap (subst E refl) (sym (subst_refl E (z.1.1 (z.0.s ∘ (z.0.l ∘ k))))) i)
+
+  -- The natural move at stage one.
+  pub wmove : Moves (masks (shift 𝔾)) (bank⁺ 𝔾 law st₀ E op lit) (system⁺ 𝔾 law st₀ E op lit)
+  unfolding literal ρ⁺ c⁺
+  wmove = (wtab,
+      λ r p u.
+        κ-cert (λ x t. E (st₀.bank.F t x))
+          (α⁺ 𝔾 law st₀ E op lit p (f⁺ 𝔾 law st₀ E op p (r.s ∘ r.l) u)).0
+          (λ k i. (ρ⁺ 𝔾 law st₀ E op lit p (r.s ∘ r.l) u i).1 k)
+          (λ k.
+            ap (subst E refl)
+              (sym (subst_refl E ((α⁺ 𝔾 law st₀ E op lit p u).1 (r.s ∘ (r.l ∘ k))))))
+          (λ k i. (α⁺ 𝔾 law st₀ E op lit p (c⁺ 𝔾 law st₀ E op p r.s r.l u i)).1 k)
+          (λ k i. (ρ⁺ 𝔾 law st₀ E op lit p r.l (f⁺ 𝔾 law st₀ E op p r.s u) i).1 k)
+          (λ k i. subst E refl ((ρ⁺ 𝔾 law st₀ E op lit p r.s u i).1 (r.l ∘ k))) (perslot r p u))
+
+  -- The move at the centre of the contraction after one step along v.
+  abbrev pub centre₁ : (v : Moves (masks 𝔾) st₀.bank st₀.system)
+      → Moves (masks (shift 𝔾)) (bank⁺ 𝔾 law st₀ E op v) (system⁺ 𝔾 law st₀ E op v)
+  centre₁ v =
+      (moves-contr (masks (shift 𝔾)) (bank⁺ 𝔾 law st₀ E op v) (system⁺ 𝔾 law st₀ E op v)
+        (adequate⁺ 𝔾 law st₀ E op v)).0
+
+  -- Centre comparison at grade one: along the literal move the centre is the natural move.
+  pub centre-lit : centre₁ lit ≡ wmove
+  centre-lit = sym (
+      (moves-contr (masks (shift 𝔾)) (bank⁺ 𝔾 law st₀ E op lit) (system⁺ 𝔾 law st₀ E op lit)
+          (adequate⁺ 𝔾 law st₀ E op lit)).1
+        wmove)
+
+  -- A face of a list of the first step: precomposition on both components.
+  abbrev pub face₁ : {d m : ℕ} (k : Tag (suc (suc d)) (suc (suc m)))
+      → L⁺ 𝔾 law st₀ E op lit m
+      → L⁺ 𝔾 law st₀ E op lit d
+  face₁ k y = (λ u. y.0 (k ∘ u), λ l. y.1 (k ∘ l))
+
+  -- The restriction of the first step along v, compared with the face
+  -- through a path from v to the literal move (Run.restriction-at at v₀).
+  abbrev pub ρπ :
+      (v : Moves (masks 𝔾) st₀.bank st₀.system) (π : v ≡ lit) {d m : ℕ}
+      (k : Tag (suc (suc d)) (suc (suc m))) (y : L⁺ 𝔾 law st₀ E op lit m)
+      → F⁺ 𝔾 law st₀ E op v k y ≡ face₁ k y
+  unfolding literal
+  ρπ v π k y = (λ i. F⁺ 𝔾 law st₀ E op (π i) k y) ∙ λ i.
+      (λ u. y.0 (k ∘ u), λ l. subst_refl E (y.1 (k ∘ l)) i)
+
+  -- The literal restriction against the face.
+  abbrev pub σ : {d m : ℕ} (k : Tag (suc (suc d)) (suc (suc m))) (y : L⁺ 𝔾 law st₀ E op lit m)
+      → F⁺ 𝔾 law st₀ E op lit k y ≡ face₁ k y
+  unfolding literal
+  σ k y = λ i. (λ u. y.0 (k ∘ u), λ l. subst_refl E (y.1 (k ∘ l)) i)
+
+  -- The coherence of the centre across rows (the obstruction of the
+  -- height-3 comparison): restricting along t and then l agrees with
+  -- restricting along t ∘ l, through the centre's table.
+  pub star :
+      (v : Moves (masks 𝔾) st₀.bank st₀.system) (π : v ≡ lit) {d m : ℕ}
+      (y : L⁺ 𝔾 law st₀ E op lit m) (t : Tag (suc (suc d)) (suc (suc m))) (l : Tag 2 (suc (suc d)))
+      → (centre₁ v).0 (record { m = m; d = d; s = t; l = l }, y)
+          ∙ (ρπ v π l (F⁺ 𝔾 law st₀ E op v t y) ∙ ap (face₁ l) (ρπ v π t y))
+        ≡ ρπ v π (t ∘ l) y
+  unfolding literal wmove
+  star v π {d} {m} y t l =
+      path_j'
+        (λ v π.
+          (centre₁ v).0 (record { m = m; d = d; s = t; l = l }, y)
+            ∙ (ρπ v π l (F⁺ 𝔾 law st₀ E op v t y) ∙ ap (face₁ l) (ρπ v π t y))
+          ≡ ρπ v π (t ∘ l) y)
+        (ap
+            (λ (c : Moves (masks (shift 𝔾)) (bank⁺ 𝔾 law st₀ E op lit)
+                (system⁺ 𝔾 law st₀ E op lit)).
+              c.0 (record { m = m; d = d; s = t; l = l }, y)
+              ∙ (ρπ lit refl l (F⁺ 𝔾 law st₀ E op lit t y) ∙ ap (face₁ l) (ρπ lit refl t y)))
+            centre-lit
+          ∙ (cong₂∙ {p = wtab (record { m = m; d = d; s = t; l = l }, y)} refl (
+                cong₂∙ (refl_∙ (σ l (F⁺ 𝔾 law st₀ E op lit t y)))
+                  (ap (ap (face₁ l)) (refl_∙ (σ t y))))
+              ∙ (κ-tri (λ x k. E λ u. x (k ∘ u)) (λ u. y.0 (t ∘ (l ∘ u)))
+                    (λ k. ap (subst E refl) (sym (subst_refl E (y.1 (t ∘ (l ∘ k))))))
+                    (λ k. subst_refl E (subst E refl (y.1 (t ∘ (l ∘ k)))))
+                    (λ k. subst_refl E (y.1 (t ∘ (l ∘ k)))) (λ k. subst_refl E (y.1 (t ∘ (l ∘ k))))
+                    (λ k. star-slot E (y.1 (t ∘ (l ∘ k))))
+                  ∙ sym (refl_∙ _))))
+        π

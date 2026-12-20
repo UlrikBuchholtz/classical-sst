@@ -1,0 +1,198 @@
+-- sst.Cat.FreshSlots — split the displayed boundary of a fresh facet
+-- using DisplaySlots.indexed. Only one factor varies with the
+-- missing relation, even though the base boundary depends on it.
+
+from sst.Cat.ColumnsHorns use Partition, cut
+from sst.Cat.DisplayRows use W, drop, drop-base, drop-display, res
+from sst.Cat.DisplaySlots use A, D, E, G, J, K, L, N, S, indexed, vertical
+from sst.Cat.FreshFacet use first-read, fresh-facet
+from sst.Cat.Simplices use Fn
+from sst.Cat.Splits use Π-sum
+from sst.Cat.Universe use Cc, Lb, Odd, law, mask, up', 𝒰fam, 𝔾
+from sst.Comparison.Equivs use subst_equiv, ×_equiv, Π_equiv, Σ_over
+from sst.Placement.Iteration use M, run
+from sst.Placement.Step use advance, assembled
+from sst.Placement.Supply use Operation
+from sst.Tags.Sections use sections
+from std.Equiv use
+    Fiber, IsContr, IsEquiv, Iso, comp_equiv, comp_iso, equiv_to_iso, id_equiv, iso_to_equiv,
+    Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.Logic use Lift, inl, inr, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Univalence use equiv_j
+
+-- Pull an equivalence of total spaces back to a first read. The two
+-- read types can differ, and their paths need not be propositions.
+paths {ℓ} : {A B : Type ℓ} (e : A ≃ B) (x y : A) → (e.0 x ≡ e.0 y) ≃ (x ≡ y)
+paths {B = B} e = equiv_j (λ A f. (x y : A) → (f.0 x ≡ f.0 y) ≃ (x ≡ y)) (λ x y. id_equiv (x ≡ y)) e
+
+over {ℓ} : {A B X Y : Type ℓ} (d : X → A) (b : Y → B) (e : A ≃ B) (f : Y ≃ X)
+    → ((y : Y) → b y ≡ e.0 (d (f.0 y)))
+    → (a : A) → Fiber b (e.0 a) ≃ Fiber d a
+over d b e f h a =
+    comp_equiv
+      (Σ_cong_equiv_snd
+        λ y. comp_equiv (subst_equiv (λ t. t ≡ e.0 a) (h y)) (paths e (d (f.0 y)) a))
+      (Σ_cong_equiv_fst (λ x. d x ≡ a) f)
+
+-- Split off one slot from the remaining product.
+abbrev pub separate {ℓ} : {I J : Type 0} (s : Iso (Unit {0} ⊎ I) J) (P : J → Type ℓ)
+    → ((j : J) → P j) ≃ (((i : I) → P (s.fun (inr i))) × P (s.fun (inl tt)))
+separate s P = comp_equiv (iso_to_equiv (sections s P)) (
+    comp_equiv (iso_to_equiv (Π-sum λ i. P (s.fun i))) (
+      iso_to_equiv record {
+        fun = λ u. (u.1, u.0 tt);
+        inv = λ v. (λ _. v.1, v.0);
+        rinv = λ _. refl;
+        linv = λ _. refl;
+      }))
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) (n : ℕ) (p : Odd (up' op zero (suc n))) (X : (A op n p).H)
+    (q : Odd (up' op zero (suc (suc (suc n))))) where
+  abbrev m : ℕ
+  m = suc (suc n)
+
+  abbrev pub Y : Fn op (𝔾 op) (law op) (suc m)
+  unfolding run advance
+  Y = ((X, E op n p X), D op n p X)
+
+  abbrev pub v : (G op n p).T 2 3
+  unfolding run
+  v = mask op (suc m) zero q
+
+  abbrev Index : Type 0
+  Index = (G op n p).T 0 2
+
+  mod _ (bij : IsEquiv ((G op n p).comp {k = 0} v)) (empty : (J op n p X).T 0 1 → ⊥)
+      (j : Index ≃ (J op n p X).T 0 2)
+      (h : (l : Index) → (G op n p).comp (j.0 l) (vertical op n p) ≡ (G op n p).comp v l)
+      (b : (S op n p X).bank.L 2) (I : Type 0) (s : Partition {ℓ + 1} I Index) where
+    abbrev old : Type (ℓ + 1)
+    old = W (G op n p) (S op n p X) v b
+
+    abbrev face : Index → (S op n p X).bank.L 0
+    face l = (S op n p X).bank.F l b
+
+    abbrev pub elem : (l : Index) → old → Lb op (suc n) p X (face l)
+    elem l = res (G op n p) (S op n p X) v (vertical op n p) (j.0 l) l (h l)
+
+    abbrev missing : Index
+    missing = s.gap
+
+    abbrev Cell : Index → Type (ℓ + 1)
+    Cell t = E op n p X (face t)
+
+    abbrev Rel : Type (ℓ + 1)
+    Rel = E op n p X (face missing)
+
+    -- Base filler in every slot except `missing`.
+    mod _ (u : ((i : I) → Cell (s.both i)) × Cell s.tail) where
+      abbrev Rest : old → Type (ℓ + 1)
+      Rest z =
+          ((i : I) → Lift {ℓ, ℓ + 1} ((u.0 i).0 (elem (s.both i) z)))
+          × Lift {ℓ, ℓ + 1} (u.1.0 (elem s.tail z))
+
+      abbrev Rows : Rel → Type (ℓ + 1)
+      Rows R = (z : old) × (Rest z × Lift {ℓ, ℓ + 1} (R.0 (elem missing z)))
+
+      -- Use the same splitting on the base and on the display. The
+      -- inverse used to reassemble the base slots need not compute.
+      abbrev Fill : Type (ℓ + 1)
+      Fill = (t : (G op n p).T 0 2) → Cell t
+
+      abbrev src : Type (ℓ + 1)
+      src = Cc op n p X (face missing)
+
+      abbrev pub d : old → src
+      d z = first-read op n p X (face missing) (elem missing z)
+
+      -- All slots except the display on the fresh facet.
+      abbrev pub Horn : Type (ℓ + 1)
+      Horn = (z : old) × Rest z
+
+      abbrev pub H : src → Type (ℓ + 1)
+      H a = Fiber (λ (y : Horn). d y.0) a
+
+      abbrev w : (a : src) → H a → Fiber (first-read op n p X (face missing)) a
+      w a y = (elem missing y.0.0, y.1)
+
+      mod _ where
+        abbrev pub base-split : Fill ≃ ((((i : I) → Cell (s.both i)) × Cell s.tail) × Rel)
+        base-split = cut s Cell
+
+        abbrev pub fill : Rel → Fill
+        fill R = (equiv_to_iso base-split).inv (u, R)
+
+        here : (R : Rel) → fill R missing ≡ R
+        here R i = ((equiv_to_iso base-split).rinv (u, R) i).1
+
+        there : (R : Rel) (i : I) → fill R (s.both i) ≡ u.0 i
+        there R i k = ((equiv_to_iso base-split).rinv (u, R) k).0.0 i
+
+        tail : (R : Rel) → fill R s.tail ≡ u.1
+        tail R k = ((equiv_to_iso base-split).rinv (u, R) k).0.1
+
+        abbrev pub boundary : Rel → M op (𝔾 op) (law op) (suc m) Y
+        unfolding run advance assembled
+        boundary R = ((b, fill R), λ t. absurd (empty t))
+
+        abbrev Full : Rel → Type (ℓ + 1)
+        Full R = Lb op (suc m) q Y (boundary R)
+
+        abbrev Slot : Rel → old → Index → Type (ℓ + 1)
+        Slot R z l = Lift {ℓ, ℓ + 1} ((fill R l).0 (elem l z))
+
+        one : (R : Rel) (z : old) (l : Index) (t : E op n p X (face l))
+            → fill R l ≡ t
+            → Slot R z l ≃ Lift {ℓ, ℓ + 1} (t.0 (elem l z))
+        one R z l t = subst_equiv λ e. Lift {ℓ, ℓ + 1} (e.0 (elem l z))
+
+        split : (R : Rel) → Full R ≃ Rows R
+        unfolding run advance assembled boundary
+        split R = comp_equiv (indexed op n p X v bij empty j (λ l. l) h (boundary R)) (
+            Σ_cong_equiv_snd λ z. comp_equiv (cut s (Slot R z)) (
+              Σ_over (λ _. Lift {ℓ, ℓ + 1} (R.0 (elem missing z)))
+                (×_equiv (Π_equiv λ i. one R z (s.both i) (u.0 i) (there R i))
+                  (one R z s.tail u.1 (tail R)))
+                λ _. one R z missing R (here R)))
+
+        abbrev pub previous : (R : Rel) → Full R → old
+        unfolding run advance assembled boundary
+        previous R z =
+            drop (G op n p) (L op n p) (S op n p X) (E op n p X) op v
+              (drop (J op n p X) (K op n p X) (N op n p X) (D op n p X) op v z)
+
+        drop-split : (R : Rel) (z : Full R) → ((split R).0 z).0 ≡ previous R z
+        unfolding run advance assembled boundary split indexed Σ_cong_equiv_snd Σ_over
+            Σ_cong_equiv_fst comp_iso drop-display drop-base
+        drop-split R z = refl
+
+        regroup : (R : Rel) (a : src)
+            → Fiber (λ (z : Rows R). d z.0) a ≃ ((y : H a) × Lift {ℓ, ℓ + 1} (R.0 (w a y).0))
+        regroup R a = iso_to_equiv record {
+          fun = λ z. (((z.0.0, z.0.1.0), z.1), z.0.1.1);
+          inv = λ y. ((y.0.0.0, (y.0.0.1, y.1)), y.0.1);
+          rinv = λ _. refl;
+          linv = λ _. refl;
+        }
+
+        abbrev pub Reads : Type (ℓ + 1)
+        Reads =
+            (e : (R : Rel) → src ≃ Cc op m q Y (boundary R)) × ((R : Rel) (z : Full R)
+              → first-read op m q Y (boundary R) z ≡ (e R).0 (d (previous R z)))
+
+        pub contract :
+            (P : src → Type ℓ)
+            (small : (a : src) → Fiber (first-read op n p X (face missing)) a ≃ P a)
+            (e : (R : Rel) → src ≃ Cc op m q Y (boundary R))
+            → ((R : Rel) (z : Full R)
+                → first-read op m q Y (boundary R) z ≡ (e R).0 (d (previous R z)))
+            → ((a : src) → IsContr (H a))
+            → IsContr ((R : Rel) × 𝒰fam op m q Y (boundary R))
+        contract P small e read c =
+            fresh-facet op n p X (face missing) q Y boundary P small e H c w λ R a.
+              comp_equiv
+                (over (λ z. d z.0) (first-read op m q Y (boundary R)) (e R) (split R)
+                  (λ z. read R z ∙ ap (λ t. (e R).0 (d t)) (sym (drop-split R z))) a)
+                (regroup R a)

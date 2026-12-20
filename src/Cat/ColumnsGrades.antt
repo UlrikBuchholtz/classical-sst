@@ -1,0 +1,51 @@
+-- The base rows of the displayed grades, starting at degree two.
+from sst.Cat.Displayed use Le, displayed, half, le-prop, parity
+from sst.Placement.Iteration use columns
+from sst.Placement.Refinement use double, evens
+from sst.Placement.Step use Grades, shift
+from sst.Tags.Columns use Tag, ◌∘◌
+from std.Bool use false
+from std.Equiv use iso_to_equiv, ◌≃◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, ◌≡◌
+
+abbrev pub base : Grades
+base = evens (shift (displayed suc))
+
+abbrev pub size : (m : ℕ) → half (double m) ≡ m
+size zero = refl
+size (suc m) = ap suc (size m)
+
+pub even : (m : ℕ) → parity (double m) ≡ false
+even zero = refl
+even (suc m) = even m
+
+pub decorate : (d m : ℕ) → Le (parity (double d)) (parity (double m))
+decorate d m = rw (even d) refl
+
+abbrev pub drop : (d m : ℕ) → base.T d m ≃ Tag (suc (half (double d))) (suc (half (double m)))
+drop d m = iso_to_equiv record {
+  fun = λ s. s.0;
+  inv = λ s. (s, decorate d m);
+  rinv = λ s. refl;
+  linv = λ s i. (s.0, le-prop (parity (double d)) (parity (double m)) (decorate d m) s.1 i);
+}
+
+abbrev pub shape : (i : 𝕀) → ℕ → ℕ
+shape i m = suc (size m i)
+
+abbrev pub mask : (d m : ℕ) → base.T d m ≡ Tag (suc d) (suc m)
+mask d m i = V i (base.T d m) (Tag (shape i d) (shape i m)) (drop d m)
+
+abbrev pub grades : base ≡ columns suc
+grades i = record {
+  T = λ d m. mask d m i;
+  P = λ m. Tag zero (shape i m);
+  comp = λ {k} {d} {m} s l.
+      vin i (base.comp {k = k} {d = d} {m = m} s l) (vproj i s (drop d m) ∘ vproj i l (drop k d));
+  act = λ {d} {m} s t. vproj i s (drop d m) ∘ t;
+  assoc = λ {n} {k} {d} {m} s l t j.
+      vin i (base.assoc {n = n} {k = k} {d = d} {m = m} s l t j)
+        ((vproj i s (drop d m) ∘ vproj i l (drop k d)) ∘ vproj i t (drop n k));
+  act-assoc = λ s l t. refl;
+}

@@ -1,0 +1,105 @@
+-- sst.Base.Criterion — two forms of the finite-join criterion.
+-- The proofs are `criterion-i` and `criterion-ii` in sst.Base.FiniteJoins.
+-- Both give acyclicity of the colimit, `IsContr (Susp (SeqColim X))`,
+-- for a sequence of connected types with the indicated binary maps.
+--
+-- Fix the diagram before choosing x₀ : X 0. The successive points
+-- `pt x₀ n` are obtained by applying the transition maps, by definition.
+-- The hypothesis on the maps and homotopies has the form
+--   (x₀ : X 0) → ∥ (n : ℕ) → Pattern n ∥₁.
+-- Truncation is outside the product: the proof needs the data for all
+-- stages simultaneously. Since acyclicity is a proposition, the proof
+-- can use such data under a single truncation.
+--
+-- Pointings B(*,*) ≡ *_{n+1} may be arbitrary: the loop calculation
+-- normalizes k(u) to k(u)·k(*)⁻¹. The homotopies are free, with no
+-- condition at the base point.
+
+from sst.Base.Acyclic use IsAcyclic
+from sst.Base.Connected use IsConnected
+from sst.Base.Sequential use SeqColim, SeqDiagram
+from std.Nat use suc, zero, ℕ
+from std.Path use ◌≡◌
+
+mod _ {κ} (X : SeqDiagram {κ}) where
+  -- The points *_n: x₀ at stage 0, then *_{n+1} = m_n(*_n).
+  abbrev pub pt : X.obj zero → (n : ℕ) → X.obj n
+  pt x₀ zero = x₀
+  pt x₀ (suc n) = X.map n (pt x₀ n)
+
+  -- Binary maps X_n × X_n → X_{n+1}, curried.
+  abbrev pub Bin : ℕ → Type κ
+  Bin n = X.obj n → X.obj n → X.obj (suc n)
+
+  -- Free homotopies between maps X_n → X_{n+1}.
+  abbrev pub Htpy : (n : ℕ) → (X.obj n → X.obj (suc n)) → (X.obj n → X.obj (suc n)) → Type κ
+  Htpy n f g = (x : X.obj n) → f x ≡ g x
+
+  mod _ (x₀ : X.obj zero) where
+    -- The restrictions B_l(x) = B(x,*), B_r(x) = B(*,x), B_d(x) = B(x,x).
+    abbrev pub left : (n : ℕ) → Bin n → X.obj n → X.obj (suc n)
+    left n B x = B x (pt x₀ n)
+
+    abbrev pub right : (n : ℕ) → Bin n → X.obj n → X.obj (suc n)
+    right n B x = B (pt x₀ n) x
+
+    abbrev pub diag : (n : ℕ) → Bin n → X.obj n → X.obj (suc n)
+    diag n B x = B x x
+
+    -- The pointing B(*,*) ≡ * of a binary map.
+    abbrev pub Pointing : (n : ℕ) → Bin n → Type κ
+    Pointing n B = B (pt x₀ n) (pt x₀ n) ≡ pt x₀ (suc n)
+
+    -- Pattern (i) at stage n: B with B(*,*) = *, B_l ~ m and B_d ~ B_r.
+    pub record Pattern-i (n : ℕ) : Type κ where
+      pub B : Bin n
+      pub B-pt : Pointing n B
+      pub l~m : Htpy n (left n B) (X.map n)
+      pub d~r : Htpy n (diag n B) (right n B)
+
+    -- Pattern (ii) at stage n: H and K with H(*,*) = *, K(*,*) = *,
+    -- H_l ~ H_r ~ H_d ~ K_l ~ K_r and K_d ~ m.
+    pub record Pattern-ii (n : ℕ) : Type κ where
+      pub H : Bin n
+      pub K : Bin n
+      pub H-pt : Pointing n H
+      pub K-pt : Pointing n K
+      pub Hl~Hr : Htpy n (left n H) (right n H)
+      pub Hr~Hd : Htpy n (right n H) (diag n H)
+      pub Hd~Kl : Htpy n (diag n H) (left n K)
+      pub Kl~Kr : Htpy n (left n K) (right n K)
+      pub Kd~m : Htpy n (diag n K) (X.map n)
+
+-- Finite-join criterion with pattern (i).
+abbrev pub FiniteJoinCriterion-i {κ} : Type (κ + 1)
+FiniteJoinCriterion-i =
+    (X : SeqDiagram {κ})
+    → ((n : ℕ) → IsConnected (X.obj n))
+    → ((x₀ : X.obj zero) → ∥ ((n : ℕ) → Pattern-i X x₀ n) ∥₁)
+    → IsAcyclic (SeqColim X)
+
+-- Finite-join criterion with pattern (ii).
+abbrev pub FiniteJoinCriterion-ii {κ} : Type (κ + 1)
+FiniteJoinCriterion-ii =
+    (X : SeqDiagram {κ})
+    → ((n : ℕ) → IsConnected (X.obj n))
+    → ((x₀ : X.obj zero) → ∥ ((n : ℕ) → Pattern-ii X x₀ n) ∥₁)
+    → IsAcyclic (SeqColim X)
+
+-- Both patterns, as one hypothesis.
+abbrev pub FiniteJoinCriterion {κ} : Type (κ + 1)
+FiniteJoinCriterion = FiniteJoinCriterion-i {κ} × FiniteJoinCriterion-ii {κ}
+
+-- The untruncated forms: data, not mere data, given x₀.
+mod _ {κ} (X : SeqDiagram {κ}) (conn : (n : ℕ) → IsConnected (X.obj n)) where
+  pub criterion-i-untruncated :
+      FiniteJoinCriterion-i {κ}
+      → ((x₀ : X.obj zero) (n : ℕ) → Pattern-i X x₀ n)
+      → IsAcyclic (SeqColim X)
+  criterion-i-untruncated crit d = crit X conn λ x₀. ∣ d x₀ ∣₁
+
+  pub criterion-ii-untruncated :
+      FiniteJoinCriterion-ii {κ}
+      → ((x₀ : X.obj zero) (n : ℕ) → Pattern-ii X x₀ n)
+      → IsAcyclic (SeqColim X)
+  criterion-ii-untruncated crit d = crit X conn λ x₀. ∣ d x₀ ∣₁

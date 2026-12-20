@@ -1,0 +1,106 @@
+-- Transfer the display horn induction on literal tags to the partition
+-- transported from Columns. Both descriptions retain the same element z.
+from sst.Base.ColimitFacts use IsEquiv-htpy, Π_precomp-equiv, Π_precomp_equiv
+from sst.Cat.DisplayElements use Elements, Row, face, restrict
+from sst.Cat.DisplayInduction use checkpoints
+from sst.Cat.DisplayMasks use witness
+from sst.Cat.DisplayProjection use view
+from sst.Cat.DisplayReads use at-mask, convert, d, labels, reads, x, y
+from sst.Cat.DisplaySmall use Relation
+from sst.Cat.DisplayTags use Keep, facets, keep
+from sst.Cat.FacetComplement use complement, index
+from sst.Cat.Gap use gap
+from sst.Cat.HornTags use K, δ₁
+from sst.Cat.Segal use cancel-left
+from sst.Cat.Splits use Π-sum
+from sst.Cat.Universe use mask
+from sst.Cat.UniverseHorns use Cell, DisplayContractions, Fixed, s
+from sst.Comparison.Equivs use Π_equiv
+from sst.Placement.Supply use Operation
+from std.Bool use true
+from std.Equiv use IsEquiv, comp_equiv, comp_iso, inv_equiv, iso_to_equiv, Σ_cong_equiv_snd, ◌≃◌
+from std.Logic use Lift, inl, inr, ◌⊎◌
+from std.Nat use ℕ
+from std.Path use refl, sym, ◌≡◌
+
+-- The change of slots is over Z, so the comparison of reads depends
+-- only on Z and does not require a computation rule for the new slots.
+change {ℓ} :
+    {Z A B : Type ℓ} {P Q : Z → Type ℓ} (f : Z → A) (g : Z → B) (e : A ≃ B)
+    (h : (z : Z) → e.0 (f z) ≡ g z) (slots : (z : Z) → P z ≃ Q z)
+    → IsEquiv (λ (w : (z : Z) × Q z). g w.0)
+    → IsEquiv λ (w : (z : Z) × P z). f w.0
+unfolding comp_iso Σ_cong_equiv_snd
+change {Z = Z} {P = P} f g e h slots ind =
+    cancel-left e (λ (w : (z : Z) × P z). f w.0)
+      (IsEquiv-htpy (λ w. g w.0) (λ w. e.0 (f w.0)) (λ w. sym (h w.0))
+        (comp_equiv (Σ_cong_equiv_snd slots) (_, ind)).1)
+
+-- Combine the family and the tail into one product.
+join {ℓ} : {I : Type 0} (P : I ⊎ Unit {0} → Type ℓ)
+    → (((i : I) → P (inl i)) × P (inr tt)) ≃ ((j : I ⊎ Unit {0}) → P j)
+join P =
+    comp_equiv
+      (iso_to_equiv record {
+        fun = λ u. (u.0, λ _. u.1);
+        inv = λ u. (u.0, u.1 tt);
+        linv = λ _. refl;
+        rinv = λ _. refl;
+      })
+      (inv_equiv (iso_to_equiv (Π-sum P)))
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  mod _ (n : ℕ) where
+    abbrev J : Type 0
+    J = K n 0 0 ⊎ Unit {0}
+
+    -- Complete each indexing map by the same gap and compare the
+    -- complements. The path identifies the actual mask of every tag.
+    match-facets :
+        (φ : Keep true n n ≃ J) × ((k : Keep true n n)
+          → (labels op n).0 (keep true n n k) ≡ index (s op n) (φ.0 k))
+    unfolding comp_iso
+    match-facets =
+        let e = labels op n in
+        complement (s op n) (λ k. e.0 (keep true n n k)) (e.0 (δ₁ n)) (gap op n)
+          λ P. (comp_equiv (_, Π_precomp-equiv P e) (facets true n λ l. P (e.0 l))).1
+
+    mod _ (b : Row op n (y op n)) (u : Fixed op n b) where
+      abbrev Z : Type (ℓ + 1)
+      Z = Elements op n (y op n) b
+
+      abbrev cell : (j : J) → Cell op n b (index (s op n) j)
+      cell (inl i) = u.0 i
+      cell (inr _) = u.1
+
+      abbrev slot-at : Z → J → Type (ℓ + 1)
+      slot-at z j = Lift {ℓ, ℓ + 1} ((cell j).0 (at-mask op n b (index (s op n) j) z))
+
+      abbrev rest : Z → Type (ℓ + 1)
+      rest z = ((i : K n 0 0) → slot-at z (inl i)) × slot-at z (inr tt)
+
+      abbrev literal : (k : Keep true n n) → Type (ℓ + 1)
+      literal k = Relation op n (face op n (x op n) (y op n) (keep true n n k) b)
+
+      abbrev value : (k : Keep true n n) → literal k → Z → Type (ℓ + 1)
+      value k R z = Lift {ℓ, ℓ + 1} (R.0 (restrict op n (x op n) (y op n) (keep true n n k) z))
+
+      one : (k : Keep true n n)
+          → (R : literal k) × ((z : Z) → slot-at z (match-facets.0.0 k) ≃ value k R z)
+      one k =
+          let j = match-facets.0.0 k in
+          convert op n b (keep true n n k) (index (s op n) j) (sym (match-facets.1 k)) (cell j)
+
+      slots : (z : Z) → rest z ≃ ((k : Keep true n n) → value k (one k).0 z)
+      slots z =
+          comp_equiv (join (slot-at z))
+            (comp_equiv (Π_precomp_equiv (slot-at z) match-facets.0) (Π_equiv λ k. (one k).1 z))
+
+  -- The fibres required by DisplayContractions are those of the
+  -- first read on the missing facet, with exactly the slots in rest.
+  pub contractions : DisplayContractions op
+  unfolding witness mask
+  contractions n b u =
+      let e = reads op n b in
+      change (d op n b (s op n).gap) (view op n (y op n) b) e.0 e.1 (slots n b u)
+        (checkpoints op n n 1 (y op n).shape true b λ k. (one n b u k).0)

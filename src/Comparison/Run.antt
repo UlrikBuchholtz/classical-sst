@@ -1,0 +1,300 @@
+-- sst.Comparison.Run — Boundary through height 3 for the columns run
+-- (Placement.Iteration.columns_program), with the operation as a parameter.
+-- The matching types M 0, M 1 and the faces of M 2 meet Target's B₁, B₂, B₃ by
+-- conversion; the one step that does not convert is the restriction in
+-- row one after the first step, which transports along the centre of the
+-- move contraction (`restriction`). At height 3 the restriction of the
+-- second step transports along the centre of the second contraction; its
+-- faces (`faces₃`) come from the coherence `Centre.star` of that centre
+-- with the restrictions of the first step, and `Faces.pentachora` reads
+-- the result as B₄.
+
+from sst.Comparison.Centre use star
+from sst.Comparison.Equivs use subst_equiv, Π_equiv
+from sst.Comparison.Faces use
+    L₁, L₂, L₃, L₃°, edges₂, face, faceT, face°, pentachora, tetrahedra, vertices₁
+from sst.Comparison.Step use next_matching
+from sst.Placement.Iteration use columns, columns-laws, columns_program, program, run
+from sst.Placement.State use Moves, State, moves-contr
+from sst.Placement.Step use
+    F⁺, adequate⁺, advance, assembled, bank⁺, masks, names⁺, shift, shift-laws, system⁺, vertices⁺
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use
+    compare, literal, start, start_adequate, start_names, start_of, start_system, start_vertices,
+    vertex_bank
+from sst.Tags.Columns use Tag, ◌∘◌
+from sst.Target use BoundaryTo2, BoundaryTo3, B₁, B₂, B₃, B₄, R₀, families_equiv, next_comparison
+from std.Equiv use
+    comp_equiv, comp_iso, equiv_to_iso, id_equiv, Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, subst, subst-∙, subst_refl, sym, to_path_p, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  -- The vertices: F 0 is U.
+  unfoldable pub e₀ : (columns_program op).F zero ≃ R₀ {ℓ}
+  unfolding program run
+  e₀ = id_equiv (Type ℓ)
+
+  -- At k = 0, vertex lists of an edge are pairs.
+  unfoldable pub c₀ :
+      (X : (columns_program op).F zero) → (columns_program op).M zero X ≃ B₁ (e₀.0 X)
+  unfolding program run start_of start e₀
+  c₀ X = vertices₁ X
+
+  -- At k = 1, compare over the equivalence induced by e₀ and c₀.
+  unfoldable pub c₁ : (X : (columns_program op).F (suc zero))
+      → (columns_program op).M (suc zero) X
+        ≃ B₂ (
+            (comp_equiv
+                ((columns_program op).ext zero)
+                (next_comparison ((columns_program op).M zero) B₁ e₀ c₀)).0
+              X)
+  unfolding program run start_of start advance assembled e₀ c₀ next_comparison families_equiv
+      Σ_cong_equiv_fst Σ_cong_equiv_snd comp_iso
+  c₁ p = edges₂ p.0 p.1
+
+  abbrev pub st₀ : Type ℓ → State {ℓ} (masks (columns λ n. suc n))
+  st₀ X = record {
+    bank = vertex_bank (masks (columns λ n. suc n)) X;
+    system =
+        start_system (masks (columns λ n. suc n)) (columns-laws λ n. suc n).P-set
+          (columns-laws λ n. suc n).mono (columns-laws λ n. suc n).P-finite (op X).0;
+    names =
+        start_names (masks (columns λ n. suc n)) (columns-laws λ n. suc n).P-set
+          (columns-laws λ n. suc n).mono (columns-laws λ n. suc n).P-finite (op X).0;
+    vertices =
+        start_vertices (masks (columns λ n. suc n)) (columns-laws λ n. suc n).P-set
+          (columns-laws λ n. suc n).mono (columns-laws λ n. suc n).P-finite (op X).0;
+    adequate =
+        start_adequate (masks (columns λ n. suc n)) (columns-laws λ n. suc n).P-set
+          (columns-laws λ n. suc n).mono (columns-laws λ n. suc n).P-finite (op X).0 (op X).1;
+  }
+
+  -- The move at the centre of the first step.
+  abbrev pub v₀ : (X : Type ℓ) → Moves (masks (columns λ n. suc n)) (st₀ X).bank (st₀ X).system
+  v₀ X = (moves-contr (masks (columns λ n. suc n)) (st₀ X).bank (st₀ X).system (st₀ X).adequate).0
+
+  -- The restriction of row one after the first step, along a mask of the
+  -- second, is the face: the centre is the literal move (Vertex.compare),
+  -- whose table is constant, and transport along it is the identity up to
+  -- subst_refl (no regularity).
+  unfoldable pub restriction :
+      (X : Type ℓ) (E : (Tag zero (suc zero) → X) → Type ℓ) (x : L₂ X E)
+      (t : Tag (suc (suc zero)) (suc (suc (suc zero))))
+      → F⁺
+          (columns λ n. suc n)
+          (columns-laws λ n. suc n)
+          (st₀ X)
+          E op
+          (v₀ X)
+          {d = zero}
+          {m = suc zero}
+          t x
+        ≡ face X E t x
+  unfolding start_of start literal
+  restriction X E x t =
+      (λ i.
+        F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op
+          (compare (masks (columns λ n. suc n)) (columns-laws λ n. suc n).P-set
+            (columns-laws λ n. suc n).mono (columns-laws λ n. suc n).P-finite (op X).0 (op X).1 i)
+          {d = zero} {m = suc zero} t x)
+      ∙ λ i. (λ u. x.0 (t ∘ u), λ l. subst_refl E (x.1 (t ∘ l)) i)
+
+  -- The same at any row: after the first step, restriction along any mask
+  -- is precomposition on both components (needed one level deeper, inside
+  -- the restrictions of the second step).
+  unfoldable pub restriction-at :
+      (X : Type ℓ) (E : (Tag zero (suc zero) → X) → Type ℓ) {d m : ℕ}
+      (x : (u : Tag zero (suc (suc m)) → X) × ((l : Tag (suc zero) (suc (suc m)))
+          → E λ v. u (l ∘ v)))
+      (t : Tag (suc (suc d)) (suc (suc m)))
+      → F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X) {d = d} {m = m} t x
+        ≡ (λ u. x.0 (t ∘ u), λ l. x.1 (t ∘ l))
+  unfolding start_of start literal
+  restriction-at X E {d} {m} x t =
+      (λ i.
+        F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op
+          (compare (masks (columns λ n. suc n)) (columns-laws λ n. suc n).P-set
+            (columns-laws λ n. suc n).mono (columns-laws λ n. suc n).P-finite (op X).0 (op X).1 i)
+          {d = d} {m = m} t x)
+      ∙ λ i. (λ u. x.0 (t ∘ u), λ l. subst_refl E (x.1 (t ∘ l)) i)
+
+  -- At k = 2, carry each face value along `restriction`, then read
+  -- the lists of a tetrahedron as ordered faces.
+  pub c₂ : (Z : (columns_program op).F (suc (suc zero)))
+      → (columns_program op).M (suc (suc zero)) Z
+        ≃ B₃ (
+            (comp_equiv ((columns_program op).ext (suc zero)) (
+                next_comparison
+                  ((columns_program op).M (suc zero))
+                  B₂
+                  (comp_equiv
+                    ((columns_program op).ext zero)
+                    (next_comparison ((columns_program op).M zero) B₁ e₀ c₀))
+                  c₁)).0
+              Z)
+  unfolding program run start_of start advance assembled e₀ c₀ c₁ next_comparison families_equiv
+      Σ_cong_equiv_fst Σ_cong_equiv_snd comp_iso
+  c₂ Z =
+      comp_equiv (Σ_cong_equiv_snd λ x. Π_equiv λ t. subst_equiv Z.1 (restriction Z.0.0 Z.0.1 x t))
+        (tetrahedra Z.0.0 Z.0.1 Z.1)
+
+  -- Boundary through height 2 for the Columns run.
+  pub boundary : BoundaryTo2 (columns_program op)
+  boundary = record { e₀ = e₀; c₀ = c₀; c₁ = c₁; c₂ = c₂ }
+
+  -- The first factor of c₂: face values carried along `restriction`.
+  unfoldable pub ψ :
+      unfold program run start_of start advance assembled in
+      (Z : (columns_program op).F (suc (suc zero)))
+      → (columns_program op).M (suc (suc zero)) Z ≃ (
+          (x : L₂ Z.0.0 Z.0.1) × ((t : Tag (suc (suc zero)) (suc (suc (suc zero))))
+            → Z.1 (face Z.0.0 Z.0.1 t x)))
+  unfolding program run start_of start advance assembled
+  ψ Z = Σ_cong_equiv_snd λ x. Π_equiv λ t. subst_equiv Z.1 (restriction Z.0.0 Z.0.1 x t)
+
+  -- The move at the centre of the second step.
+  abbrev pub v₁ : (X : Type ℓ) (E : (Tag zero (suc zero) → X) → Type ℓ)
+      → Moves
+          (masks (shift (columns λ n. suc n)))
+          (bank⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X))
+          (system⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X))
+  v₁ X E =
+      (moves-contr (masks (shift (columns λ n. suc n)))
+        (bank⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X))
+        (system⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X))
+        (adequate⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X))).0
+
+  -- The state after the first step, as a record (Step.assembled at v₀).
+  abbrev pub st₁ : (X : Type ℓ) (E : (Tag zero (suc zero) → X) → Type ℓ)
+      → State {ℓ} (masks (shift (columns λ n. suc n)))
+  st₁ X E = record {
+    bank = bank⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X);
+    system = system⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X);
+    names = names⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op;
+    vertices = vertices⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X);
+    adequate = adequate⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X);
+  }
+
+  mod _ (X : Type ℓ) (E : (Tag zero (suc zero) → X) → Type ℓ) (D : L₁ X E → Type ℓ) where
+    -- Row one after the second step, compared with lists on Tag 0 4 with
+    -- triangle values on faces: carry each value along restriction-at.
+    unfoldable pub b₁ :
+        ((y : L₃ X E) × ((l : Tag (suc (suc zero)) (suc (suc (suc (suc zero)))))
+            → D (F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X) l y)))
+        ≃ L₃° X E D
+    unfolding start_of start
+    b₁ = Σ_cong_equiv_snd λ y. Π_equiv λ l. subst_equiv D (restriction-at X E y l)
+
+    -- The restriction of the second step along t, against the face of the
+    -- comparison (Centre.star at v₀, through Vertex.compare).
+    pub carry₃ :
+        (y : L₃ X E)
+        (δ : (l : Tag (suc (suc zero)) (suc (suc (suc (suc zero)))))
+          → D (F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X) l y))
+        (t : Tag (suc (suc (suc zero))) (suc (suc (suc (suc zero)))))
+        (l : Tag (suc (suc zero)) (suc (suc (suc zero))))
+        → subst D (ap (face X E l) (restriction-at X E y t)) (
+            subst D
+              (restriction X E
+                (F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X) t y)
+                l)
+              (subst D
+                ((v₁ X E).0 (record { m = suc (suc zero); d = suc zero; s = t; l = l }, y))
+                (δ (t ∘ l))))
+          ≡ subst D (restriction-at X E y (t ∘ l)) (δ (t ∘ l))
+    unfolding start_of start restriction restriction-at
+    carry₃ y δ t l =
+        sym (subst-∙ D p (q ∙ r) (δ (t ∘ l)) ∙ subst-∙ D q r (subst D p (δ (t ∘ l))))
+        ∙ ap (λ w. subst D w (δ (t ∘ l)))
+            (star op X (op X).0 (op X).1 E (v₀ X)
+              (compare (masks (columns λ n. suc n)) (columns-laws λ n. suc n).P-set
+                (columns-laws λ n. suc n).mono (columns-laws λ n. suc n).P-finite (op X).0 (op X).1)
+              y t l)
+      where
+        p :
+            F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X) (t ∘ l) y
+            ≡ F⁺
+                (columns λ n. suc n)
+                (columns-laws λ n. suc n)
+                (st₀ X)
+                E op
+                (v₀ X)
+                l
+                (F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X) t y)
+        p = (v₁ X E).0 (record { m = suc (suc zero); d = suc zero; s = t; l = l }, y)
+
+        q :
+            F⁺
+              (columns λ n. suc n)
+              (columns-laws λ n. suc n)
+              (st₀ X)
+              E op
+              (v₀ X)
+              l
+              (F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X) t y)
+            ≡ face X E l (F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X) t y)
+        q =
+            restriction X E
+              (F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X) t y) l
+
+        r :
+            face X E l (F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X) t y)
+            ≡ face X E l (faceT X E t y)
+        r = ap (face X E l) (restriction-at X E y t)
+
+    -- The restriction of the second step.
+    abbrev pub F₂ : (t : Tag (suc (suc (suc zero))) (suc (suc (suc (suc zero)))))
+        → ((y : L₃ X E) × ((l : Tag (suc (suc zero)) (suc (suc (suc (suc zero)))))
+              → D (F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X) l y)))
+        → (x : L₂ X E) × ((l : Tag (suc (suc zero)) (suc (suc (suc zero))))
+            → D (F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X) l x))
+    F₂ t x =
+        F⁺ (shift (columns λ n. suc n)) (shift-laws (columns λ n. suc n) (columns-laws λ n. suc n))
+          (st₁ X E) D op (v₁ X E) {d = zero} {m = suc zero} t x
+
+    -- The faces of the second step's restriction, read through ψ and b₁.
+    pub faces₃ :
+        (t : Tag (suc (suc (suc zero))) (suc (suc (suc (suc zero)))))
+        (x : (y : L₃ X E) × ((l : Tag (suc (suc zero)) (suc (suc (suc (suc zero)))))
+            → D (F⁺ (columns λ n. suc n) (columns-laws λ n. suc n) (st₀ X) E op (v₀ X) l y)))
+        → unfold Σ_cong_equiv_snd comp_iso in
+          (Σ_cong_equiv_snd λ x'. Π_equiv λ l. subst_equiv D (restriction X E x' l)).0 (F₂ t x)
+          ≡ face° X E D t (b₁.0 x)
+    unfolding b₁ Σ_cong_equiv_snd comp_iso Π_equiv subst_equiv
+    faces₃ t x = λ i. (restriction-at X E x.0 t i,
+        λ l. to_path_p (λ j. D (face X E l (restriction-at X E x.0 t j))) (carry₃ x.0 x.1 t l) i)
+
+  -- At k = 3, compare the matching type after three steps through the faces
+  -- of the second step (faces₃, from the coherence Centre.star of the
+  -- centre at grade one), read as the boundary of a 4-simplex.
+  pub c₃ : (W : (columns_program op).F (suc (suc (suc zero))))
+      → (columns_program op).M (suc (suc (suc zero))) W
+        ≃ B₄ (
+            (comp_equiv ((columns_program op).ext (suc (suc zero))) (
+                next_comparison
+                  ((columns_program op).M (suc (suc zero)))
+                  B₃
+                  (comp_equiv ((columns_program op).ext (suc zero)) (
+                    next_comparison
+                      ((columns_program op).M (suc zero))
+                      B₂
+                      (comp_equiv
+                        ((columns_program op).ext zero)
+                        (next_comparison ((columns_program op).M zero) B₁ e₀ c₀))
+                      c₁))
+                  c₂)).0
+              W)
+  unfolding program run start_of start advance assembled e₀ c₀ c₁ c₂ next_comparison families_equiv
+      Σ_cong_equiv_fst Σ_cong_equiv_snd comp_iso ψ
+  c₃ W =
+      comp_equiv
+        (next_matching W.1 (F₂ W.0.0.0 W.0.0.1 W.0.1) (F₂ W.0.0.0 W.0.0.1 W.0.1) (λ t x. refl)
+          (ψ W.0) (b₁ W.0.0.0 W.0.0.1 W.0.1) (face° W.0.0.0 W.0.0.1 W.0.1)
+          (faces₃ W.0.0.0 W.0.0.1 W.0.1))
+        (pentachora W.0.0.0 W.0.0.1 W.0.1 λ τ. W.1 ((equiv_to_iso (ψ W.0)).inv τ))
+
+  -- Boundary through height 3 for the Columns run.
+  pub boundary₃ : BoundaryTo3 (columns_program op)
+  unfolding boundary
+  boundary₃ = record { to2 = boundary; c₃ = c₃ }

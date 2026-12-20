@@ -1,0 +1,70 @@
+-- sst.Choice.Saturation — the saturation parameter
+-- Sat_X = colim (Comp κ_X, Z ↦ ℕ·Z) : V. Apply the absorbing telescope
+-- lemma to the labelled sum ⊕, with commutativity, associativity and ν.
+-- The names D : Sat_X → Lab X are D_n(Z) = ℕ·Z, glued along π⁻¹; each D s
+-- has a discrete carrier and a surjective label map.
+
+from sst.Base.Absorbing use Absorbing, absorbing-acyclic', const_seq
+from sst.Base.Acyclic use IsAcyclic
+from sst.Base.Criterion use FiniteJoinCriterion-ii
+from sst.Base.Sequential use SeqColim, SeqColim-elim, SeqColim-rec, SeqDiagram, glue
+from sst.Choice.Component use Comp-κ, Comp-κ-connected, comp-surj, comp-ℕ·, comp-⊕, κ
+from sst.Hyp use ACtype, ACtype→Ac, Ac→Lem, IsSurj, Lem→set_discrete
+from sst.Lab.Paths use Lab, car, car_set, lab
+from sst.Lab.Sum use ν, π, ℕ·, ⊕-assoc, ⊕-comm
+from std.HLevel use prop→path_p, Π_prop, Σ_prop_path
+from std.Logic use ∥∥₁_prop
+from std.Path use sym, ◌≡◌
+from std.SetTrunc use ∥∥₂_set, ∣◌∣₂
+
+mod _ {ℓ} (h : ACtype {ℓ, ℓ}) (X : Type ℓ) where
+  -- Membership in the component is a proposition (a path in a set).
+  member-prop : (A : Lab X) → IsProp (∣ A ∣₂ ≡ κ h X)
+  member-prop A = ∥∥₂_set ∣ A ∣₂ (κ h X)
+
+  -- Closure of the component under ℕ· and ⊕.
+  abbrev pub sat_step : Comp-κ h X → Comp-κ h X
+  sat_step = comp-ℕ· h X
+
+  abbrev pub sat_sum : Comp-κ h X → Comp-κ h X → Comp-κ h X
+  sat_sum = comp-⊕ h X
+
+  -- The diagram Comp κ_X → Comp κ_X → … along ℕ·, at level ℓ + 1.
+  abbrev pub Sat-diagram : SeqDiagram {ℓ + 1}
+  Sat-diagram = const_seq (Comp-κ h X) sat_step
+
+  abbrev pub Sat : Type (ℓ + 1)
+  Sat = SeqColim Sat-diagram
+
+  -- The absorbing operation: commutativity, associativity and idempotence (ν).
+  pub sat-absorbing : Absorbing (Comp-κ h X) sat_step
+  unfolding comp-ℕ· comp-⊕
+  sat-absorbing = record {
+    op = sat_sum;
+    comm = λ a b. Σ_prop_path member-prop (⊕-comm a.0 b.0);
+    assoc = λ a b c. Σ_prop_path member-prop (⊕-assoc a.0 b.0 c.0);
+    idem = λ a. Σ_prop_path member-prop (ν a.0);
+  }
+
+  -- The names: D_n(Z) = ℕ·Z, with the glue ℕ·Z ≡ ℕ·ℕ·Z given by π⁻¹.
+  unfoldable pub D : Sat → Lab X
+  unfolding comp-ℕ·
+  D = SeqColim-rec (λ n Z. ℕ· Z.0, λ n Z. sym (π Z.0))
+
+  -- Every carrier is a set, hence discrete under LEM (from set choice).
+  pub D-discrete : (s : Sat) → Discrete (car (D s))
+  D-discrete s = Lem→set_discrete (Ac→Lem (ACtype→Ac h)) (car (D s)) (car_set (D s))
+
+  -- Surjectivity is a proposition: check it at the stages, where D_n Z is
+  -- the label of a member of Comp κ_X (sat_step, comp-surj).
+  pub D-surj : (s : Sat) → IsSurj (lab (D s))
+  unfolding D SeqColim-rec comp-ℕ·
+  D-surj = SeqColim-elim (λ n Z. comp-surj h X (sat_step Z),
+      λ n Z.
+        prop→path_p (λ i. IsSurj (lab (D (glue n Z i)))) (Π_prop λ x. ∥∥₁_prop)
+          (comp-surj h X (sat_step Z)) (comp-surj h X (sat_step (sat_step Z))))
+
+  -- Acyclicity of Sat_X by pattern (ii) and the absorbing telescope lemma.
+  mod _ (crit : FiniteJoinCriterion-ii {ℓ + 1}) where
+    pub Sat-acyclic : IsAcyclic Sat
+    Sat-acyclic = absorbing-acyclic' crit (Comp-κ-connected h X) sat_step sat-absorbing

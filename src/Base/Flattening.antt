@@ -1,0 +1,98 @@
+-- sst.Base.Flattening — the flattening lemma for sequential colimits.
+-- Descent data over D (types E n x, with equivalences along the transitions)
+-- give a family over the colimit, by univalence on the glue. Its total space
+-- is the colimit of the total diagram of the descent data.
+--
+-- Proof by universal properties: maps out of the total space are, in turn,
+-- curried maps, dependent cocones (`SeqColim-dup`), cocones with homotopies
+-- over ua (`ua→⁻¹-equiv`), and cocones over the total diagram
+-- (`SeqColim-up`). The composite is precomposition with the canonical map
+-- `flat_in`, so `flat_in` is an equivalence (`precompose→equiv`).
+
+from sst.Base.Precompose use precompose→equiv
+from sst.Base.Sequential use
+    Cocone, DCocone, SeqColim, SeqColim-dup, SeqColim-up, SeqColim-η, SeqDiagram, glue, ι
+from sst.Base.UaPaths use ua→⁻¹, ua→⁻¹-equiv
+from std.Equiv use
+    IsEquiv, comp_equiv, comp_iso, equiv_to_iso, inv_equiv, iso_to_equiv, Σ_cong_equiv_snd, ◌≃◌
+from std.Nat use suc, ℕ
+from std.Path use fun_ext, refl, subst, ◌≡◌
+from std.Univalence use ua
+
+-- Pointwise equivalences of a family in two variables give an equivalence of
+-- its sections.
+pub Π₂_equiv {ℓ ℓ' κ κ'} :
+    {A : Type ℓ} {B : A → Type ℓ'} {P : (a : A) → B a → Type κ} {Q : (a : A) → B a → Type κ'}
+    → ((a : A) (b : B a) → P a b ≃ Q a b)
+    → ((a : A) (b : B a) → P a b) ≃ ((a : A) (b : B a) → Q a b)
+Π₂_equiv h = iso_to_equiv record {
+  fun = λ φ a b. (h a b).0 (φ a b);
+  inv = λ ψ a b. (equiv_to_iso (h a b)).inv (ψ a b);
+  rinv = λ ψ. fun_ext λ a. fun_ext λ b. (equiv_to_iso (h a b)).rinv (ψ a b);
+  linv = λ φ. fun_ext λ a. fun_ext λ b. (equiv_to_iso (h a b)).linv (φ a b);
+}
+
+mod _ {ℓ κ} (D : SeqDiagram {ℓ}) (E : (n : ℕ) → D.obj n → Type κ)
+    (e : (n : ℕ) (x : D.obj n) → E n x ≃ E (suc n) (D.map n x)) where
+  -- The family over the colimit that the descent data define.
+  abbrev pub fam : SeqColim D → Type κ
+  fam (ι n x) = E n x
+  fam (glue n x i) = ua (e n x) i
+
+  -- The total diagram of the descent data.
+  abbrev pub total : SeqDiagram {ℓ ⊔ κ}
+  total = record { obj = λ n. (x : D.obj n) × E n x; map = λ n w. (D.map n w.0, (e n w.0).0 w.1) }
+
+  unfoldable pub flat_in : SeqColim total → (u : SeqColim D) × fam u
+  flat_in (ι n w) = (ι n w.0, w.1)
+  flat_in (glue n w i) = (glue n w.0 i, vin i w.1 ((e n w.0).0 w.1))
+
+  mod _ {μ} (Z : Type μ) where
+    -- Cocones over D whose paths are homotopies over the equivalences.
+    abbrev HCocone : Type (ℓ ⊔ κ ⊔ μ)
+    HCocone =
+        (s : (n : ℕ) (x : D.obj n) → E n x → Z) × ((n : ℕ) (x : D.obj n) (y : E n x)
+          → s n x y ≡ s (suc n) (D.map n x) ((e n x).0 y))
+
+    curry : (((u : SeqColim D) × fam u) → Z) ≃ ((u : SeqColim D) → fam u → Z)
+    curry = iso_to_equiv record {
+      fun = λ F u y. F (u, y);
+      inv = λ G w. G w.0 w.1;
+      rinv = λ G. refl;
+      linv = λ F. refl;
+    }
+
+    homotopies : DCocone D (λ u. fam u → Z) ≃ HCocone
+    homotopies = Σ_cong_equiv_snd λ s. Π₂_equiv λ n x.
+        (ua→⁻¹ (e n x) (s n x) (s (suc n) (D.map n x)),
+          ua→⁻¹-equiv (e n x) (s n x) (s (suc n) (D.map n x)))
+
+    uncurried : HCocone ≃ Cocone total Z
+    uncurried = iso_to_equiv record {
+      fun = λ c. (λ n w. c.0 n w.0 w.1, λ n w. c.1 n w.0 w.1);
+      inv = λ c. (λ n x y. c.0 n (x, y), λ n x y. c.1 n (x, y));
+      rinv = λ c. refl;
+      linv = λ c. refl;
+    }
+
+    chain : (((u : SeqColim D) × fam u) → Z) ≃ (SeqColim total → Z)
+    chain = comp_equiv curry (
+        comp_equiv SeqColim-dup
+          (comp_equiv homotopies (comp_equiv uncurried (inv_equiv SeqColim-up))))
+
+    chain-is-precompose : (F : ((u : SeqColim D) × fam u) → Z) → chain.0 F ≡ λ w. F (flat_in w)
+    unfolding chain comp_iso flat_in SeqColim-up SeqColim-dup homotopies uncurried curry Π₂_equiv
+        Σ_cong_equiv_snd ua→⁻¹
+    chain-is-precompose F = fun_ext (SeqColim-η λ w. F (flat_in w))
+
+    precompose-equiv :
+        IsEquiv {A = ((u : SeqColim D) × fam u) → Z} {B = SeqColim total → Z} λ F w. F (flat_in w)
+    precompose-equiv = subst (λ φ. IsEquiv φ) (fun_ext chain-is-precompose) chain.1
+
+  pub flattening : IsEquiv flat_in
+  flattening =
+      precompose→equiv flat_in (precompose-equiv (SeqColim total))
+        (precompose-equiv ((u : SeqColim D) × fam u))
+
+  pub flattening-equiv : SeqColim total ≃ ((u : SeqColim D) × fam u)
+  flattening-equiv = (flat_in, flattening)

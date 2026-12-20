@@ -1,0 +1,328 @@
+-- sst.Cat.Spine — the geometric Segal condition.
+-- A spine retains the entire vertex list and just the consecutive pairs
+-- of the 1-skeleton. The comparison with décalage splits off one edge.
+
+from sst.Base.ColimitFacts use IsEquiv-htpy
+from sst.Cat.Nerve use EQ, N1, RAv, SPg, VCg, VCt, cY, fib-path, lv, nerve, post-∙-equiv, sf, τ₀
+from sst.Cat.NerveCore use Precat, based-fibre, vertices-equiv
+from sst.Cat.Segal use
+    Dec, IsSemiSegal, IsSemiSegal-prop, cancel-left, comp-IsEquiv, d₀, d₀-v₀, edge₀₁, liftP₁, seg,
+    seg-path, seg-path₀, tgt, vrowD, vrowD-face, vrowD-skel, vtx₀, v₀ᵍ, δ₀, ε₀₁, ν₀, ν₁
+from sst.Cat.Simplices use D₁, Fn, L, R, SST, Top, face, lawc, lift₁, skel, skel₁, up, 𝔾c
+from sst.Cat.Splits use read-at, read-dz, restrict-vertex
+from sst.Comparison.Equivs use back, ×_equiv, Σ_over
+from sst.Comparison.Run use restriction-at
+from sst.Placement.Iteration use run
+from sst.Placement.Step use advance, assembled
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use start, start_of
+from sst.Tags.Columns use Tag, id, ◌∘◌
+from sst.Tags.Fin use Fin, Ix, first, next
+from sst.Tags.Finite use read
+from std.Equiv use
+    IsEquiv, IsEquiv-prop, comp_equiv, comp_iso, equiv_to_iso, id_equiv, iso_to_equiv,
+    Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.HLevel use Π_prop
+from std.Nat use suc, suc-add, zero, zero-add, ℕ, ◌+◌
+from std.Path use ap, fun_ext, refl, subst, subst_refl, sym, ∙_refl, ◌∙◌, ◌≡◌
+
+-- j+1 edges, indexed from the left. At the next index, omit vertex 0
+-- and take the corresponding pair of the remaining list.
+abbrev pub adjacent : (j : ℕ) → Ix j → Tag 1 (suc j)
+adjacent zero i = id
+adjacent (suc j) first = ε₀₁ j
+adjacent (suc j) (next i) = δ₀ j ∘ adjacent j i
+
+-- In finite ordinal coordinates these are exactly i and i+1.
+abbrev pub weaken : {n : ℕ} → Fin n → Fin (suc n)
+weaken first = first
+weaken (next i) = next (weaken i)
+
+pub read-adjacent : (j : ℕ) (i : Ix j)
+    → (read (adjacent j i) first ≡ weaken i) × (read (adjacent j i) (next first) ≡ next i)
+read-adjacent zero first =
+    (read-at id first first λ v. refl, read-at id (next first) (next first) λ v. refl)
+read-adjacent zero (next i) = elim i [ ]
+read-adjacent (suc j) first =
+    (read-at (ε₀₁ j) first first λ v. refl, read-at (ε₀₁ j) (next first) (next first) λ v. refl)
+read-adjacent (suc j) (next i) = (read-dz (adjacent j i) first ∙ ap next (read-adjacent j i).0,
+    read-dz (adjacent j i) (next first) ∙ ap next (read-adjacent j i).1)
+
+split-edges {ℓ} :
+    {j : ℕ} (D : Ix j → Type ℓ) → ((i : Ix j) → D i) ≃ (D first × ((i : Fin j) → D (next i)))
+split-edges {j} D = iso_to_equiv record {
+  fun = λ f. (f first, λ i. f (next i));
+  inv = join;
+  rinv = λ h. refl;
+  linv = λ f. fun_ext (η f);
+}
+  where
+    join : D first × ((i : Fin j) → D (next i)) → (i : Ix j) → D i
+    join h first = h.0
+    join h (next i) = h.1 i
+
+    η : (f : (i : Ix j) → D i) (i : Ix j) → join (f first, λ k. f (next k)) i ≡ f i
+    η f first = refl
+    η f (next i) = refl
+
+mod _ {ℓ} {A : Type ℓ} (E : (Tag 0 1 → A) → Type ℓ) where
+  abbrev pub Adj : (j : ℕ) → (Tag 0 (suc j) → A) → Ix j → Type ℓ
+  Adj j u i = E λ v. u (adjacent j i ∘ v)
+
+  abbrev pub Spine : ℕ → Type ℓ
+  Spine j = (u : Tag 0 (suc j) → A) × ((i : Ix j) → Adj j u i)
+
+  abbrev pub Edge : Type ℓ
+  Edge = (b : Tag 0 1 → A) × E b
+
+  abbrev pub single : Edge → Spine zero
+  single e = (e.0, λ i. e.1)
+
+  pub single-equiv : IsEquiv single
+  single-equiv =
+      (iso_to_equiv record {
+        fun = single;
+        inv = λ s. (s.0, s.1 first);
+        rinv = λ s i. (s.0, fun_ext (η s) i);
+        linv = λ e. refl;
+      }).1
+    where
+      η : (s : Spine zero) (i : Ix zero) → s.1 first ≡ s.1 i
+      η s first = refl
+      η s (next i) = elim i [ ]
+
+  abbrev pub Cut : ℕ → Type ℓ
+  Cut j = (e : Edge) × ((s : Spine j) × (e.0 ν₁ ≡ s.0 (ν₀ j)))
+
+  abbrev pub cut : (j : ℕ) → Spine (suc j) → Cut j
+  cut j s = ((λ v. s.0 (ε₀₁ j ∘ v), s.1 first), ((λ v. s.0 (δ₀ j ∘ v), λ i. s.1 (next i)), refl))
+
+  -- Express the first edge over its two endpoints. Contract the copy
+  -- of the target with its path to the first vertex of the tail.
+  abbrev Hom : A → A → Type ℓ
+  Hom x y = E ((equiv_to_iso (vertices-equiv A)).inv (x, y))
+
+  abbrev K : ℕ → Type ℓ
+  K j = (s : Spine j) × ((a : A) × Hom a (s.0 (ν₀ j)))
+
+  contract : (j : ℕ) → Cut j ≃ K j
+  unfolding vertices-equiv Σ_over comp_iso Σ_cong_equiv_fst Σ_cong_equiv_snd
+  contract j =
+      comp_equiv
+        (Σ_over (λ z. (s : Spine j) × (z.0.1 ≡ s.0 (ν₀ j)))
+          (Σ_over (λ xy. Hom xy.0 xy.1) (vertices-equiv A) (back (vertices-equiv A) E))
+          λ e. id_equiv ((s : Spine j) × (e.0 ν₁ ≡ s.0 (ν₀ j))))
+        (comp_equiv
+          (iso_to_equiv record {
+            fun = λ z. (z.1.0, (z.0.0.0, (z.0.0.1, z.0.1, z.1.1)));
+            inv = λ z. (((z.1.0, z.1.1.0), z.1.1.1), (z.0, z.1.1.2));
+            rinv = λ z. refl;
+            linv = λ z. refl;
+          })
+          (Σ_cong_equiv_snd λ s. Σ_cong_equiv_snd λ a. based-fibre (Hom a) (s.0 (ν₀ j))))
+
+  -- Split the vertex list and the family of adjacent edges independently.
+  separate : (j : ℕ) → Spine (suc j) ≃ K j
+  unfolding vertices-equiv Σ_over comp_iso Σ_cong_equiv_fst Σ_cong_equiv_snd
+  separate j =
+      comp_equiv
+        (Σ_over (λ uu. Hom uu.0 (uu.1 (ν₀ j)) × ((i : Ix j) → Adj j uu.1 i))
+          (iso_to_equiv (restrict-vertex (suc j) λ v. A))
+          λ u. comp_equiv (split-edges (Adj (suc j) u)) (
+            ×_equiv (back (vertices-equiv A) E λ v. u (ε₀₁ j ∘ v))
+              (id_equiv ((i : Ix j) → Adj (suc j) u (next i)))))
+        (iso_to_equiv record {
+          fun = λ z. ((z.0.1, z.1.1), (z.0.0, z.1.0));
+          inv = λ z. ((z.1.0, z.0.0), (z.1.1, z.0.1));
+          rinv = λ z. refl;
+          linv = λ z. refl;
+        })
+
+  pub cut-equiv : (j : ℕ) → IsEquiv (cut j)
+  unfolding contract separate vertices-equiv Σ_over comp_iso Σ_cong_equiv_fst Σ_cong_equiv_snd
+      based-fibre split-edges ×_equiv
+  cut-equiv j = cancel-left (contract j) (cut j) (
+      IsEquiv-htpy (separate j).0 (λ s. (contract j).0 (cut j s))
+        (λ s i. (((separate j).0 s).0, (s.0 (ν₀ (suc j)),
+          sym (subst_refl (Hom (s.0 (ν₀ (suc j)))) ((separate j).0 s).1.1) i)))
+        (separate j).1)
+
+  -- Independent read from a stage-1 row, with no reference to faces.
+  abbrev pub Skeleton : ℕ → Type ℓ
+  Skeleton j = (u : Tag 0 (suc j) → A) × ((l : Tag 1 (suc j)) → E λ v. u (l ∘ v))
+
+  abbrev pub select : (j : ℕ) → Skeleton j → Spine j
+  select j x = (x.0, λ i. x.1 (adjacent j i))
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  abbrev pub F : ℕ → Type (ℓ + 1)
+  F = Fn op (𝔾c op) (lawc op)
+
+  abbrev pub T : (n : ℕ) → F n → Type ℓ
+  T = Top op (𝔾c op) (lawc op)
+
+  abbrev pub Y : (n : ℕ) → F (suc n) → F 1
+  Y = D₁ op (𝔾c op) (lawc op)
+
+  abbrev pub U : ℕ → ℕ → ℕ
+  U = up op (𝔾c op) (lawc op)
+
+  -- At height n+1 the spine has n+1 edges. We keep the
+  -- row index of skel₁ so that reading its pairs needs no transport.
+  unfoldable pub j : ℕ → ℕ
+  j zero = zero
+  j (suc k) = suc (U zero k)
+
+  row-index : (m k : ℕ) → U m k ≡ m + k
+  unfolding up
+  row-index m zero = refl
+  row-index m (suc k) = row-index (suc m) k ∙ suc-add m k
+
+  pub spine-index : (n : ℕ) → j n ≡ n
+  unfolding j
+  spine-index zero = refl
+  spine-index (suc k) = ap suc (row-index zero k ∙ zero-add k)
+
+  unfoldable pub spine :
+      (n : ℕ) → unfold run start_of start in (X : F (suc n)) → T (suc n) X → Spine (Y n X).1 (j n)
+  unfolding run start_of start advance assembled Top D₁ j
+  spine zero X σ = single X.1 σ
+  spine (suc k) X σ = select (Y k X.0).1 (suc (U zero k)) (skel₁ op (𝔾c op) (lawc op) k X σ)
+
+  unfoldable pub IsSpine : SST op (𝔾c op) (lawc op) → Type ℓ
+  unfolding run start_of start
+  IsSpine X = (n : ℕ) → IsEquiv (spine n (X.0 (suc n)))
+
+  pub IsSpine-prop : (X : SST op (𝔾c op) (lawc op)) → IsProp (IsSpine X)
+  unfolding IsSpine run start_of start
+  IsSpine-prop X = Π_prop λ n. IsEquiv-prop (spine n (X.0 (suc n)))
+
+  -- Splitting at the first edge for the row indices produced by skel.
+  -- U (suc m) k is only propositionally suc (U m k) for variable k.
+  mod _ {A : Type ℓ} (E : (Tag 0 1 → A) → Type ℓ) where
+    unfoldable pub cut-row : (k m : ℕ) → Spine E (suc (U (suc m) k)) ≃ Cut E (suc (U m k))
+    unfolding up
+    cut-row zero m = (cut E (suc m), cut-equiv E (suc m))
+    cut-row (suc k) m = cut-row k (suc m)
+
+    unfoldable pub cut-top : (n : ℕ) → Spine E (j (suc n)) ≃ Cut E (j n)
+    unfolding j up
+    cut-top zero = (cut E zero, cut-equiv E zero)
+    cut-top (suc k) = cut-row k zero
+
+  -- The endpoint comparison for the spine of the tail.
+  unfoldable pub begin : (n : ℕ)
+      → unfold run start_of start in
+        (X : F (suc n)) (σ : T (suc n) X) → vtx₀ op n X σ ≡ (spine n X σ).0 (ν₀ (j n))
+  unfolding run start_of start advance assembled Top D₁ j spine skel₁ vtx₀ vrowD v₀ᵍ
+  begin zero X σ = refl
+  begin (suc k) X σ = VCt op k X zero σ.0
+
+  unfoldable pub tail : (n : ℕ)
+      → unfold run start_of start in (X : F (suc (suc n))) → Dec op n X → Cut (Y n X.0).1 (j n)
+  unfolding run start_of start Top tgt
+  tail n X d = (d.0, (spine n X.0 d.1.0, d.1.1 ∙ begin n X.0 d.1.0))
+
+  pub tail-equiv : (n : ℕ)
+      → unfold run start_of start in
+        (X : F (suc (suc n))) → IsEquiv (spine n X.0) → IsEquiv (tail n X)
+  unfolding run start_of start Top tgt tail Σ_over comp_iso Σ_cong_equiv_fst Σ_cong_equiv_snd
+  tail-equiv n X h = IsEquiv-htpy e.0 (tail n X) (λ d. refl) e.1
+    where
+      e : unfold run start_of start in Dec op n X ≃ Cut (Y n X.0).1 (j n)
+      e = Σ_cong_equiv_snd λ a.
+          Σ_over (λ s. a.0 ν₁ ≡ s.0 (ν₀ (j n))) (spine n X.0, h)
+            λ σ. (λ p. p ∙ begin n X.0 σ, post-∙-equiv (begin n X.0 σ))
+
+  -- At height 3 (and any row m at this stage), restriction along δ₀
+  -- shifts every adjacent pair. Its path on vertices is constant, so
+  -- the endpoint identification is preserved as well.
+  shift : {A : Type ℓ} (E : (Tag 0 1 → A) → Type ℓ) (m : ℕ) (s : Skeleton E (suc (suc m)))
+      → unfold run start_of start advance assembled in
+        (p : s.0 (ε₀₁ (suc m) ∘ ν₁) ≡ s.0 (δ₀ (suc m) ∘ ν₀ (suc m)))
+        → p ∙ refl ≡ refl
+        → ◌≡◌ {A = Cut E (suc m)}
+            ((λ v. s.0 (ε₀₁ (suc m) ∘ v), s.1 (ε₀₁ (suc m))),
+              (select E
+                (suc m)
+                (R op (𝔾c op) (lawc op) 1 (A, E) {d = m} {m = suc m} (δ₀ (suc m)) s),
+              p))
+            (cut E (suc m) (select E (suc (suc m)) s))
+  unfolding run start_of start advance assembled
+  shift E m s p h = λ i. ((λ v. s.0 (ε₀₁ (suc m) ∘ v), s.1 (ε₀₁ (suc m))),
+      fib-path (λ (w : Spine E (suc m)). w.0 (ν₀ (suc m))) (s.0 (ε₀₁ (suc m) ∘ ν₁))
+        (ap (select E (suc m)) (restriction-at op _ E s (δ₀ (suc m)))) p refl
+        (ap (λ r. p ∙ r) (RAv op _ E s (δ₀ (suc m)) (ν₀ (suc m))) ∙ h) i)
+
+  -- Generalize the height-3 calculation by letting the row index rise
+  -- as the stage falls. SPg is the path of seg at a row, VCg compares
+  -- its endpoint with the vertex read on the restricted skeleton.
+  pub row-square : (k m : ℕ)
+      → unfold run start_of start advance assembled D₁ in
+        (X : F (suc (suc (suc k)))) (u : L op (𝔾c op) (lawc op) (suc (suc k)) X.0 m)
+        → let E = (Y k X.0.0).1 in
+          let s = skel op (𝔾c op) (lawc op) k X.0.0 (suc m) u.0 in
+          let t = skel op (𝔾c op) (lawc op) k X.0.0 m (τ₀ op k m X u) in
+          let a = ε₀₁ (U (suc m) k) in
+          unfold skel up in
+          ◌≡◌ {A = Cut E (suc (U m k))}
+            ((λ v. s.0 (a ∘ v), s.1 a), (select E (suc (U m k)) t,
+              SPg op (suc k) m X u ∙ VCg op k m X u))
+            ((cut-row E k m).0 (select E (suc (U (suc m) k)) s))
+  unfolding run start_of start advance assembled D₁ skel up cut-row d₀ lift₁ sf cY SPg VCg VCt vrowD
+      v₀ᵍ d₀-v₀ liftP₁ vrowD-face vrowD-skel lv
+  row-square zero m X u =
+      shift X.0.0.1 m u.0 (SPg op 1 m X u ∙ VCg op zero m X u) (EQ op zero m X u)
+  row-square (suc k) m X u = row-square k (suc m) X.0 u.0
+
+  pub square : (n : ℕ)
+      → unfold run start_of start D₁ in
+        (X : F (suc (suc n))) (σ : T (suc (suc n)) X)
+        → tail n X (seg op n X σ) ≡ (cut-top (Y n X.0).1 n).0 (spine (suc n) X σ)
+  unfolding run start_of start advance assembled Top D₁ skel₁ skel up j cut-top spine tail begin seg
+      edge₀₁ face d₀ SPg VCg seg-path
+  square zero X σ = λ i. (edge₀₁ op zero X σ,
+      (spine zero X.0 (face op (𝔾c op) (lawc op) zero X (d₀ op zero zero) σ),
+      (∙_refl (seg-path op zero X σ) ∙ seg-path₀ op X σ) i))
+  square (suc k) X σ = row-square k zero X σ.0
+
+  -- Move the tail hypothesis along the SST link. No strictness of
+  -- successive truncations is assumed.
+  mod _ (X : SST op (𝔾c op) (lawc op)) where
+    tail-link : (n : ℕ)
+        → unfold run start_of start in
+          IsEquiv (spine n (X.0 (suc n))) → IsEquiv (tail n (X.0 (suc (suc n))))
+    unfolding run start_of start
+    tail-link n h =
+        tail-equiv n (X.0 (suc (suc n))) (subst (λ Z. IsEquiv (spine n Z)) (sym (X.1 (suc n))) h)
+
+    pub segal→spine : IsSemiSegal op X → IsSpine X
+    unfolding IsSemiSegal IsSpine run start_of start Top D₁ j spine
+    segal→spine h zero = single-equiv (X.0 1).1
+    segal→spine h (suc n) =
+        let Z = X.0 (suc (suc n)) in
+        let c = cut-top (Y n Z.0).1 n in
+        cancel-left c (spine (suc n) Z) (
+          IsEquiv-htpy (λ σ. tail n Z (seg op n Z σ)) (λ σ. c.0 (spine (suc n) Z σ)) (square n Z)
+            (comp-IsEquiv (seg op n Z) (tail n Z) (h n) (tail-link n (segal→spine h n))))
+
+    pub spine→segal : IsSpine X → IsSemiSegal op X
+    unfolding IsSemiSegal IsSpine run start_of start D₁
+    spine→segal h n =
+        let Z = X.0 (suc (suc n)) in
+        let c = cut-top (Y n Z.0).1 n in
+        cancel-left (tail n Z, tail-link n (h n)) (seg op n Z)
+          (IsEquiv-htpy (λ σ. c.0 (spine (suc n) Z σ)) (λ σ. tail n Z (seg op n Z σ))
+            (λ σ. sym (square n Z σ)) (comp-IsEquiv (spine (suc n) Z) c.0 (h (suc n)) c.1))
+
+    -- Décalage is equivalent to the geometric spine condition.
+    pub S1 : IsSemiSegal op X ≃ IsSpine X
+    S1 = iso_to_equiv record {
+      fun = segal→spine;
+      inv = spine→segal;
+      linv = λ h. IsSemiSegal-prop op X _ h;
+      rinv = λ h. IsSpine-prop X _ h;
+    }
+
+  pub nerve-spine : (C : Precat {ℓ}) → IsSpine (nerve op C)
+  nerve-spine C = (S1 (nerve op C)).0 (N1 op C)

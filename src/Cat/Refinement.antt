@@ -1,0 +1,54 @@
+-- On every even stage of the displayed run, the current display
+-- has no masks into any of the remaining base rows.
+from sst.Cat.Displayed use Le, displayed_run, parity
+from sst.Cat.Universe use El₀
+from sst.Placement.Iteration use Stage, run
+from sst.Placement.Refinement use display, double, forget, image, part, pull, select
+from sst.Placement.State use State
+from sst.Placement.Step use Grades, advance, masks, shift
+from sst.Placement.Supply use Operation
+from std.Bool use false≢true
+from std.Nat use suc, zero, ℕ
+from std.Path use ◌≡◌
+
+impossible : (k m : ℕ) → Le (parity (suc (double k))) (parity (double m)) → ⊥
+impossible zero zero s = false≢true s
+impossible zero (suc m) s = impossible zero m s
+impossible (suc k) m s = impossible k m s
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  pub empty : (n k m : ℕ) → (displayed_run op (double n)).grades.T (double k) (suc (double m)) → ⊥
+  unfolding run
+  empty zero k m s = impossible k m s.1
+  empty (suc n) k m s = empty n (suc k) (suc m) s
+
+  mod _ (n : ℕ) (x : (displayed_run op (double n)).H)
+      (E : ((displayed_run op (double n)).at x).bank.L zero → Type ℓ) where
+    abbrev pub stage : Stage {ℓ}
+    stage = displayed_run op (double n)
+
+    abbrev pub G : Grades
+    G = select (shift stage.grades) double
+
+    abbrev pub previous : State {ℓ} (masks G)
+    previous = part stage.grades (λ m. suc (double m)) (stage.at x)
+
+    abbrev pub following : State {ℓ} (masks G)
+    following = part (shift stage.grades) double (advance stage.grades stage.laws (stage.at x) E op)
+
+    abbrev pub projection : following.system.Θ → previous.system.Θ
+    projection = forget stage.grades stage.laws (stage.at x) E op double (empty n zero)
+
+    pub skip : image G following ≡ pull G (image G previous) following.system.Θ projection
+    skip = display stage.grades stage.laws (stage.at x) E op double (empty n zero)
+
+pub initial {ℓ} : (op : Operation {ℓ + 1})
+    → unfold run in
+      image (G op zero (Type ℓ) (El₀ op)) (following op zero (Type ℓ) (El₀ op))
+      ≡ pull
+          (G op zero (Type ℓ) (El₀ op))
+          (image (G op zero (Type ℓ) (El₀ op)) (previous op zero (Type ℓ) (El₀ op)))
+          (following op zero (Type ℓ) (El₀ op)).system.Θ
+          (projection op zero (Type ℓ) (El₀ op))
+unfolding run
+initial op = skip op zero (Type ℓ) (El₀ op)

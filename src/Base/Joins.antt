@@ -1,0 +1,104 @@
+-- sst.Base.Joins — joins, iterated joins E_r and the approximations J_r.
+--
+-- E₀(A) = A, E_{r+1}(A) = E_r(A) ⋆ E_r(A), and J_r(X) = Σ x, E_r(x₀ ≡ x),
+-- pointed by repeated left insertion of refl (`rfl`). Two labels inserted on
+-- the left over the same base point are joined by glue and inverse glue, so
+-- lifts by left insertion of freely homotopic maps are freely homotopic
+-- (`lift-path`). `join-section` builds a section of a fibrewise join from
+-- sections over the two ends.
+
+from std.Nat use suc, zero, ℕ
+from std.Path use path_j, refl, sym, ◌∙◌, ◌≡◌
+
+pub data Join {ℓ ℓ'} (A : Type ℓ) (B : Type ℓ') : Type (ℓ ⊔ ℓ') where
+  jinl : A → Join A B
+  jinr : B → Join A B
+  jglue : (a : A) (b : B) (i : 𝕀) → Join A B [ i = 0 ↦ jinl a | i = 1 ↦ jinr b ]
+
+mod _ {ℓ ℓ' κ κ'} {A : Type ℓ} {B : Type ℓ'} {C : Type κ} {D : Type κ'} where
+  -- Functoriality of the join.
+  unfoldable pub Join-map : (A → C) → (B → D) → Join A B → Join C D
+  Join-map f g (jinl a) = jinl (f a)
+  Join-map f g (jinr b) = jinr (g b)
+  Join-map f g (jglue a b i) = jglue (f a) (g b) i
+
+mod _ {ℓ ℓ' κ} {A : Type ℓ} {B : Type ℓ'} {T : Type κ} where
+  -- Maps out of the join: two maps and a path between them at each pair.
+  unfoldable pub Join-rec : (l : A → T) (r : B → T) → ((a : A) (b : B) → l a ≡ r b) → Join A B → T
+  Join-rec l r g (jinl a) = l a
+  Join-rec l r g (jinr b) = r b
+  Join-rec l r g (jglue a b i) = g a b i
+
+mod _ {ℓ ℓ' κ κ'} {A : Type ℓ} {B : Type ℓ'} (Q₁ : Join A B → Type κ)
+    (Q₂ : Join A B → Type κ') where
+  -- A section of e ↦ Q₁ e ⋆ Q₂ e from sections of Q₁ over the left end and of
+  -- Q₂ over the right end: over a glue path carry both along and glue.
+  pub join-section :
+      ((a : A) → Q₁ (jinl a)) → ((b : B) → Q₂ (jinr b)) → (e : Join A B) → Join (Q₁ e) (Q₂ e)
+  join-section s₁ s₂ (jinl a) = jinl (s₁ a)
+  join-section s₁ s₂ (jinr b) = jinr (s₂ b)
+  join-section s₁ s₂ (jglue a b i) =
+      jglue (coe 0 i (k. Q₁ (jglue a b k)) (s₁ a)) (coe 1 i (k. Q₂ (jglue a b k)) (s₂ b)) i
+
+-- Addition by recursion on the first argument, so that the indices of the
+-- iterated joins below compute.
+abbrev pub plus : ℕ → ℕ → ℕ
+plus zero q = q
+plus (suc r) q = suc (plus r q)
+
+-- Iterated joins.
+abbrev pub E {ℓ} : ℕ → Type ℓ → Type ℓ
+E zero A = A
+E (suc r) A = Join (E r A) (E r A)
+
+mod _ {ℓ κ} {A : Type ℓ} {C : Type κ} where
+  -- The functorial action of E_r.
+  unfoldable pub E-map : (r : ℕ) → (A → C) → E r A → E r C
+  E-map zero h a = h a
+  E-map (suc r) h e = Join-map (E-map r h) (E-map r h) e
+
+mod _ {ℓ} {A : Type ℓ} where
+  -- Repeated left insertion of a point.
+  unfoldable pub rfl : (r : ℕ) → A → E r A
+  rfl zero a = a
+  rfl (suc r) a = jinl (rfl r a)
+
+  -- Left insertion k times.
+  unfoldable pub ins : (k : ℕ) {q : ℕ} → E q A → E (plus k q) A
+  ins zero e = e
+  ins (suc k) e = jinl (ins k e)
+
+  -- E_r ∘ E_q → E_{r+q}.
+  unfoldable pub nest : (r q : ℕ) → E r (E q A) → E (plus r q) A
+  nest zero q e = e
+  nest (suc r) q e = Join-map (nest r q) (nest r q) e
+
+mod _ {ℓ κ} {A : Type ℓ} {C : Type κ} where
+  -- Pairing of labels: E_r(A) × E_r(C) → E_r(E_r(A × C)) → E_{2r}(A × C).
+  pub pair : (r : ℕ) → E r A → E r C → E (plus r r) (A × C)
+  pair r a c = nest r r (E-map r (λ x. E-map r (λ z. (x, z)) c) a)
+
+-- The approximation J_r(X) = Σ x, E_r(x₀ ≡ x) and its point.
+abbrev pub J {ℓ} : ℕ → (X : Type ℓ) → X → Type ℓ
+J r X x₀ = (x : X) × E r (x₀ ≡ x)
+
+abbrev pub J-pt {ℓ} : (r : ℕ) {X : Type ℓ} (x₀ : X) → J r X x₀
+J-pt r x₀ = (x₀, rfl r refl)
+
+mod _ {ℓ} {Y : Type ℓ} (y₀ : Y) where
+  -- Two left-inserted labels over a base path are joined in J_{q+1}.
+  pub lift-path : (q : ℕ) {y y' : Y} (p : y ≡ y') (a : E q (y₀ ≡ y)) (b : E q (y₀ ≡ y'))
+      → ◌≡◌ {A = J (suc q) Y y₀} (y, jinl a) (y', jinl b)
+  lift-path q {y = y} p a =
+      path_j (λ y'' p'. (b : E q (y₀ ≡ y'')) → ◌≡◌ {A = J (suc q) Y y₀} (y, jinl a) (y'', jinl b))
+        (λ b i. (y, glue2 a b i)) p
+    where
+      glue2 : {y : Y} (a b : E q (y₀ ≡ y)) → ◌≡◌ {A = E (suc q) (y₀ ≡ y)} (jinl a) (jinl b)
+      glue2 a b = (λ j. jglue a b j) ∙ sym λ j. jglue b b j
+
+  -- Lifts by left insertion of freely homotopic maps are freely homotopic.
+  pub lift-htpy {κ} :
+      (q : ℕ) {D : Type κ} (g h : D → Y) (H : (d : D) → g d ≡ h d) (α : (d : D) → E q (y₀ ≡ g d))
+      (β : (d : D) → E q (y₀ ≡ h d)) (d : D)
+      → ◌≡◌ {A = J (suc q) Y y₀} (g d, jinl (α d)) (h d, jinl (β d))
+  lift-htpy q g h H α β d = lift-path q (H d) (α d) (β d)

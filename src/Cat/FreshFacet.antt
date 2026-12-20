@@ -1,0 +1,118 @@
+-- sst.Cat.FreshFacet — the fresh base relation.
+-- The lower relation occurs in just one
+-- display slot. Its boundary and the other slots are independent of it.
+
+from sst.Base.ColimitFacts use Π_precomp_equiv
+from sst.Cat.Level2 use equiv-contr⁻
+from sst.Cat.Simplices use Fn
+from sst.Cat.Universe use Cc, Lb, Odd, law, read₀, up', 𝒰fam, 𝔾
+from sst.Cat.UniverseProps use
+    contr-families-along, functional-families, functional-graph, lift-equiv
+from sst.Comparison.Equivs use Π_equiv
+from sst.Placement.Iteration use M
+from sst.Placement.Supply use Operation
+from std.Equiv use
+    Fiber, IsContr, IsEquiv, comp_equiv, comp_iso, fun_ext_equiv, inv_equiv, iso_to_equiv,
+    Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.Logic use Lift
+from std.Nat use suc, zero, ℕ
+from std.Path use path_j, refl, subst, sym, ◌≡◌
+
+-- The type used by 𝒰fam, with the first read d explicit.
+abbrev pub Functional {ℓ κ μ} : {L : Type κ} {A : Type μ} → (L → A) → Type ((ℓ + 1) ⊔ κ ⊔ μ)
+Functional {L = L} d = (R : L → Type ℓ) × IsEquiv λ (z : (x : L) × R x). d z.0
+
+-- Evaluate a dependent sum at the centre of its contractible base.
+pub at-centre {κ ℓ} : {H : Type κ} (c : IsContr H) (P : H → Type ℓ) → ((h : H) × P h) ≃ P c.0
+at-centre c P =
+    comp_equiv
+      (inv_equiv (
+        Σ_cong_equiv_fst P (
+          iso_to_equiv {A = Unit {0}}
+            record { fun = λ _. c.0; inv = λ _. tt; rinv = λ h. sym (c.1 h); linv = λ _. refl })))
+      (iso_to_equiv
+        record { fun = λ u. u.1; inv = λ p. (tt, p); rinv = λ _. refl; linv = λ _. refl })
+
+mod _ {ℓ κ μ} {L : Type κ} {A : Type μ} (d : L → A) (S : A → Type ℓ)
+    (small : (a : A) → Fiber d a ≃ S a) where
+  -- Classify the lower relation by its section of centres.
+  unfoldable pub centres : Functional {ℓ, κ, μ} d ≃ ((a : A) → S a)
+  centres = comp_equiv (functional-families d) (Π_equiv λ a. contr-families-along (small a))
+
+  -- Keep the path in w; it need not be reflexivity.
+  pub graph : (R : Functional {ℓ, κ, μ} d) (a : A) (w : Fiber d a)
+      → R.0 w.0 ≃ (centres.0 R a ≡ (small a).0 w)
+  unfolding centres comp_iso Π_equiv
+  graph R a w =
+      path_j (λ b p. R.0 w.0 ≃ (centres.0 R b ≡ (small b).0 (w.0, p)))
+        (functional-graph d R w.0 (small (d w.0))) w.1
+
+  pub fresh-relation :
+      (w : (a : A) → Fiber d a) → IsContr ((R : Functional {ℓ, κ, μ} d) × ((a : A) → R.0 (w a).0))
+  fresh-relation w =
+      equiv-contr⁻
+        (Σ_cong_equiv_snd λ R.
+          comp_equiv (Π_equiv λ a. graph R a (w a))
+            (fun_ext_equiv {f = centres.0 R} {g = λ a. (small a).0 (w a)}))
+        (centres.1 λ a. (small a).0 (w a))
+
+-- The source type of the upper relation can depend on R. Identify
+-- it with A before classifying the fibres; the displayed horn H and
+-- its restriction w are specified on A, independently of R.
+mod _ {ℓ} {L A : Type (ℓ + 1)} (d : L → A) where
+  abbrev Rel : Type (ℓ + 1)
+  Rel = Functional {ℓ, ℓ + 1, ℓ + 1} d
+
+  pub fresh-pair :
+      (S : A → Type ℓ) (small : (a : A) → Fiber d a ≃ S a) (B C : Rel → Type (ℓ + 1))
+      (b : (R : Rel) → B R → C R) (e : (R : Rel) → A ≃ C R) (H : A → Type (ℓ + 1))
+      (c : (a : A) → IsContr (H a)) (w : (a : A) → H a → Fiber d a)
+      → ((R : Rel) (a : A)
+          → Fiber (b R) ((e R).0 a) ≃ ((h : H a) × Lift {ℓ, ℓ + 1} (R.0 (w a h).0)))
+      → IsContr ((R : Rel) × Functional {ℓ, ℓ + 1, ℓ + 1} (b R))
+  fresh-pair S small B C b e H c w split =
+      equiv-contr⁻
+        (Σ_cong_equiv_snd λ R.
+          comp_equiv (functional-families (b R)) (
+            comp_equiv (Π_precomp_equiv _ (e R))
+              (Π_equiv λ a. contr-families-along (collapse R a))))
+        (fresh-relation d S small λ a. w a (c a).0)
+    where
+      collapse : (R : Rel) (a : A) → Fiber (b R) ((e R).0 a) ≃ R.0 (w a (c a).0).0
+      collapse R a = comp_equiv (split R a) (
+          comp_equiv (at-centre (c a) λ h. Lift {ℓ, ℓ + 1} (R.0 (w a h).0))
+            (lift-equiv (R.0 (w a (c a).0).0)))
+
+-- The actual first reads and families at the two consecutive base stages.
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  abbrev pub first-read :
+      (n : ℕ) (p : Odd (up' op zero (suc n))) (X : Fn op (𝔾 op) (law op) (suc n))
+      (u : M op (𝔾 op) (law op) (suc n) X)
+      → Lb op (suc n) p X u
+      → Cc op n p X u
+  first-read n p X u z = subst (Cc op n p X) z.1 (read₀ op n p X z.0)
+
+  mod _ (n : ℕ) (p : Odd (up' op zero (suc n))) (X : Fn op (𝔾 op) (law op) (suc n))
+      (u : M op (𝔾 op) (law op) (suc n) X) where
+    abbrev A : Type (ℓ + 1)
+    A = Cc op n p X u
+
+    abbrev D : Type (ℓ + 1)
+    D = 𝒰fam op n p X u
+
+    abbrev m : ℕ
+    m = suc (suc n)
+
+    pub fresh-facet :
+        (q : Odd (up' op zero (suc m))) (Y : Fn op (𝔾 op) (law op) (suc m))
+        (boundary : D → M op (𝔾 op) (law op) (suc m) Y) (S : A → Type ℓ)
+        (small : (a : A) → Fiber (first-read n p X u) a ≃ S a)
+        (e : (R : D) → A ≃ Cc op m q Y (boundary R)) (H : A → Type (ℓ + 1))
+        (c : (a : A) → IsContr (H a)) (w : (a : A) → H a → Fiber (first-read n p X u) a)
+        → ((R : D) (a : A)
+            → Fiber (first-read m q Y (boundary R)) ((e R).0 a)
+              ≃ ((h : H a) × Lift {ℓ, ℓ + 1} (R.0 (w a h).0)))
+        → IsContr ((R : D) × 𝒰fam op m q Y (boundary R))
+    fresh-facet q Y boundary S small =
+        fresh-pair (first-read n p X u) S small (λ R. Lb op (suc m) q Y (boundary R))
+          (λ R. Cc op m q Y (boundary R)) λ R. first-read m q Y (boundary R)

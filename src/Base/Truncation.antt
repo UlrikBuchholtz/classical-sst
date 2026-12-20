@@ -1,0 +1,22 @@
+-- sst.Base.Truncation — lemmas about std's propositional and set truncations.
+
+from std.HProp use HProp, HProp-set
+from std.Logic use ∥∥₁_prop
+from std.Path use refl, subst, ◌≡◌
+from std.SetTrunc use ∥∥₂_elim_prop, ∥∥₂_rec, ∥∥₂_rec₂, ∣◌∣₂, ∥◌∥₂
+
+mod _ {ℓ} {A : Type ℓ} where
+  -- Encode–decode (HoTT Book Theorem 7.3.12 at n = 0): the family of
+  -- propositions ∥ a ≡ b ∥₁ on pairs of points, extended to the set truncation.
+  -- It extends because HProp is a set, with no coherence to check.
+  abbrev Code : ∥ A ∥₂ → ∥ A ∥₂ → HProp {ℓ}
+  Code = ∥∥₂_rec₂ HProp-set λ a b. (∥ a ≡ b ∥₁, ∥∥₁_prop)
+
+  code_refl : (x : ∥ A ∥₂) → (Code x x).0
+  unfolding ∥∥₂_rec₂ ∥∥₂_rec
+  code_refl = ∥∥₂_elim_prop (λ x. (Code x x).0) (λ x. (Code x x).1) λ a. ∣ refl ∣₁
+
+  -- Equal components give a mere path.
+  pub ∥∥₂_effective : {a b : A} → ∣ a ∣₂ ≡ ∣ b ∣₂ → ∥ a ≡ b ∥₁
+  unfolding ∥∥₂_rec₂ ∥∥₂_rec
+  ∥∥₂_effective {a = a} p = subst (λ y. (Code ∣ a ∣₂ y).0) p (code_refl ∣ a ∣₂)

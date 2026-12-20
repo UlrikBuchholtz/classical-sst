@@ -1,0 +1,214 @@
+-- sst.Base.FiniteJoinsLoops — the loop product of a binary map, and the two
+-- group calculations of the finite-join criterion.
+--
+-- Fix pointed L, N, a pointed Z and a map f : L → N with f(*) ≡ *. A binary
+-- map G : L × L → N (curried) gives, for each pointed φ : N → ΩZ, the
+-- normalized k(u, v) = φG(u, v) · φG(*, *)⁻¹ and its loop product
+--   D(u, v) = (k(u, *) · k(*, v)) · k(u, v)⁻¹,
+-- which vanishes on both axes, coherently at (*, *) (`loop-product`). Such
+-- reduced binary maps (`Red`) are closed under pointwise products and inverses,
+-- and give loops in M₁(L, Z) (`red→loop`), so that diagL 1 of them is D on the
+-- diagonal. Pattern (i) gives D Δ = t, pattern (ii) gives (D_K⁻¹ · D_H · D_H) Δ = t
+-- with t = φ f (the inverse first; there is no commutation). These are
+-- `dec1-i` and `dec1-ii`: f factors through δ₁ after suspension.
+-- The homotopies of the patterns enter as free homotopies of maps L → N; the
+-- normalization discards every pointing.
+
+from sst.Base.FiniteJoinsDec use Dec, toL, ΩP
+from sst.Base.FiniteJoinsNull use M, Map∗, Ptd, diagL, Ω
+from std.Nat use suc, zero
+from std.Path use
+    PathP, ap, ap₂, fun_ext, path_j, path_j', path_j_refl, refl, refl_∙, subst, sym, sym_refl,
+    ∙_assoc, ∙_refl, ∙_sym, ◌∙◌, ◌≡◌
+
+-- The square r (j ∨ k), from r and the constant path.
+pub or-sq {ℓ} : {X : Type ℓ} {x y : X} (r : x ≡ y) → PathP (λ j. r j ≡ y) r refl
+or-sq {y = y} r = path_j' (λ x r'. PathP (λ j. r' j ≡ y) r' refl) (λ j k. y) r
+
+mod _ {κ} {L : Type κ} (l₀ : L) (Z : Ptd {κ}) where
+  -- Binary maps into ΩZ that vanish on both axes, coherently at (*, *).
+  pub record Red : Type κ where
+    pub D : L → L → Ω Z
+    pub p₁ : (u : L) → D u l₀ ≡ refl
+    pub p₂ : (v : L) → D l₀ v ≡ refl
+    pub c : p₁ l₀ ≡ p₂ l₀
+
+  -- A reduced binary map is a loop in M₁(L, Z) = Map∗(L, Map∗(L, Z)).
+  pub red→loop : Red → Ω (M l₀ (suc zero) Z)
+  red→loop d = toL l₀ (Map∗ L l₀ Z) (λ u. toL l₀ Z (λ v. d.D u v, d.p₁ u), ap (toL l₀ Z) q)
+    where
+      q : ◌≡◌ {A = (Map∗ L l₀ (ΩP Z)).0} (λ v. d.D l₀ v, d.p₁ l₀) (λ v. refl, refl)
+      q = λ j. (λ v. d.p₂ v j,
+          subst (λ w. PathP (λ j'. d.p₂ l₀ j' ≡ refl) w refl) (sym d.c) (or-sq (d.p₂ l₀)) j)
+
+  -- diagL 1 of it is D on the diagonal.
+  pub red-diag : (d : Red) (u : L) → diagL l₀ (suc zero) Z (red→loop d) u ≡ d.D u u
+  unfolding diagL red→loop
+  red-diag d u = refl
+
+  -- Pointwise products and inverses.
+  pub red-mul : Red → Red → Red
+  red-mul d e = record {
+    D = λ u v. d.D u v ∙ e.D u v;
+    p₁ = λ u. ap₂ (λ s t. s ∙ t) (d.p₁ u) (e.p₁ u) ∙ ∙_refl refl;
+    p₂ = λ v. ap₂ (λ s t. s ∙ t) (d.p₂ v) (e.p₂ v) ∙ ∙_refl refl;
+    c = ap₂ (λ s t. ap₂ (λ s' t'. s' ∙ t') s t ∙ ∙_refl (refl {a = Z.1})) d.c e.c;
+  }
+
+  pub red-inv : Red → Red
+  red-inv d = record {
+    D = λ u v. sym (d.D u v);
+    p₁ = λ u. ap (λ s. sym s) (d.p₁ u) ∙ sym_refl;
+    p₂ = λ v. ap (λ s. sym s) (d.p₂ v) ∙ sym_refl;
+    c = ap (λ s. ap (λ s'. sym s') s ∙ sym_refl {a = Z.1}) d.c;
+  }
+
+  -- Normalization of a free map.
+  abbrev pub R : (L → Ω Z) → L → Ω Z
+  R h u = h u ∙ sym (h l₀)
+
+  -- The two ways to cancel (x · x) · x⁻¹ for x ≡ refl.
+  P₁ : (x w : Ω Z) → w ≡ refl → (x ∙ w) ∙ sym x ≡ refl
+  P₁ x w ρ = ap (λ w. (x ∙ w) ∙ sym x) ρ ∙ ap (λ s. s ∙ sym x) (∙_refl x) ∙ ∙_sym x
+
+  P₂ : (y w : Ω Z) → w ≡ refl → (w ∙ y) ∙ sym y ≡ refl
+  P₂ y w ρ = ap (λ w. (w ∙ y) ∙ sym y) ρ ∙ ap (λ s. s ∙ sym y) (refl_∙ y) ∙ ∙_sym y
+
+  P₁≡P₂ : (w : Ω Z) (ρ : w ≡ refl) → P₁ w w ρ ≡ P₂ w w ρ
+  unfolding P₁ P₂ refl_∙
+  P₁≡P₂ w ρ =
+      path_j' (λ κ' ρ'. P₁ κ' κ' ρ' ≡ P₂ κ' κ' ρ')
+        (ap (λ t. refl ∙ ap (λ s. s ∙ sym (refl {a = Z.1})) t ∙ ∙_sym (refl {a = Z.1}))
+          (sym (path_j_refl (λ b p. ◌≡◌ {A = Z.1 ≡ b} (refl ∙ p) p) (∙_refl (refl {a = Z.1})))))
+        ρ
+
+  -- The loop product of the normalization of g.
+  pub loop-product : (L → L → Ω Z) → Red
+  loop-product g = record {
+    D = λ u v. (k u l₀ ∙ k l₀ v) ∙ sym (k u v);
+    p₁ = λ u. P₁ (k u l₀) (k l₀ l₀) (∙_sym (g l₀ l₀));
+    p₂ = λ v. P₂ (k l₀ v) (k l₀ l₀) (∙_sym (g l₀ l₀));
+    c = P₁≡P₂ (k l₀ l₀) (∙_sym (g l₀ l₀));
+  }
+    where
+      k : L → L → Ω Z
+      k u v = g u v ∙ sym (g l₀ l₀)
+
+  -- Its diagonal, through the normalized restrictions.
+  pub loop-product-diag : (g : L → L → Ω Z) (u : L)
+      → (loop-product g).D u u ≡ (R (λ u'. g u' l₀) u ∙ R (λ v. g l₀ v) u) ∙ sym (R (λ w. g w w) u)
+  unfolding loop-product
+  loop-product-diag g u = refl
+
+-- Group calculations in a loop space.
+mod _ {ℓ} {X : Type ℓ} {x : X} where
+  pub cancel-r : (a : x ≡ x) → (a ∙ a) ∙ sym a ≡ a
+  cancel-r a = ∙_assoc a a (sym a) ∙ ap (λ s. a ∙ s) (∙_sym a) ∙ ∙_refl a
+
+pub sym-cancel {ℓ} : {X : Type ℓ} {x y z : X} (p : x ≡ y) (q : z ≡ y) → sym (p ∙ sym q) ∙ p ≡ q
+sym-cancel p q =
+    path_j (λ y' p'. (q' : _ ≡ y') → sym (p' ∙ sym q') ∙ p' ≡ q')
+      (λ q'.
+        path_j' (λ z' q''. sym (refl ∙ sym q'') ∙ refl ≡ q'')
+          (∙_refl _ ∙ ap (λ s. sym s) (refl_∙ (sym refl) ∙ sym_refl) ∙ sym_refl) q')
+      p q
+
+mod _ {ℓ} {X : Type ℓ} {x : X} where
+  pub calc-ii : (a t : x ≡ x) → (sym ((a ∙ a) ∙ sym t) ∙ ((a ∙ a) ∙ sym a)) ∙ ((a ∙ a) ∙ sym a) ≡ t
+  calc-ii a t =
+      ap₂ (λ s s'. (sym ((a ∙ a) ∙ sym t) ∙ s) ∙ s') (cancel-r a) (cancel-r a)
+      ∙ ∙_assoc (sym ((a ∙ a) ∙ sym t)) a a
+      ∙ sym-cancel (a ∙ a) t
+
+  pub calc-i : (t r : x ≡ x) → (t ∙ r) ∙ sym r ≡ t
+  calc-i t r = ∙_assoc t r (sym r) ∙ ap (λ s. t ∙ s) (∙_sym r) ∙ ∙_refl t
+
+-- The two patterns, for a transition f : L → N with f(*) ≡ *.
+mod _ {κ} {L : Type κ} (l₀ : L) {N : Type κ} (n₀ : N) (f : L → N) (f-pt : f l₀ ≡ n₀) where
+  -- φ f agrees with its normalization.
+  norm-pt :
+      (Z : Ptd {κ}) (φ : (Map∗ N n₀ (ΩP Z)).0) (u : L) → φ.0 (f u) ≡ R l₀ Z (λ u'. φ.0 (f u')) u
+  norm-pt Z φ u = sym (
+      ap (λ y. φ.0 (f u) ∙ sym y) (ap φ.0 f-pt ∙ φ.1)
+      ∙ ap (λ s. φ.0 (f u) ∙ s) sym_refl
+      ∙ ∙_refl (φ.0 (f u)))
+
+  -- Pattern (i): G_l ~ f and G_d ~ G_r.
+  pub dec1-i : (G : L → L → N)
+      → ((u : L) → G u l₀ ≡ f u)
+      → ((u : L) → G u u ≡ G l₀ u)
+      → Dec l₀ n₀ (suc zero) f
+  dec1-i G l~m d~r Z = (λ φ. red→loop l₀ Z (lp φ), spec)
+    where
+      lp : (Map∗ N n₀ (ΩP Z)).0 → Red l₀ Z
+      lp φ = loop-product l₀ Z λ u v. φ.0 (G u v)
+
+      spec : (φ : (Map∗ N n₀ (ΩP Z)).0) (u : L)
+          → φ.0 (f u) ≡ diagL l₀ (suc zero) Z (red→loop l₀ Z (lp φ)) u
+      spec φ u =
+          norm-pt Z φ u
+          ∙ sym (calc-i (R l₀ Z (λ u'. φ.0 (f u')) u) (R l₀ Z (λ v. φ.0 (G l₀ v)) u))
+          ∙ sym (
+              ap₂ (λ h h'. (R l₀ Z h u ∙ R l₀ Z (λ v. φ.0 (G l₀ v)) u) ∙ sym (R l₀ Z h' u))
+                (fun_ext λ u'. ap φ.0 (l~m u')) (fun_ext λ u'. ap φ.0 (d~r u')))
+          ∙ sym (loop-product-diag l₀ Z (λ u' v. φ.0 (G u' v)) u)
+          ∙ sym (red-diag l₀ Z (lp φ) u)
+
+  -- Pattern (ii): H_l ~ H_r ~ H_d ~ K_l ~ K_r and K_d ~ f.
+  pub dec1-ii : (H K : L → L → N)
+      → ((u : L) → H u l₀ ≡ H l₀ u)
+      → ((u : L) → H l₀ u ≡ H u u)
+      → ((u : L) → H u u ≡ K u l₀)
+      → ((u : L) → K u l₀ ≡ K l₀ u)
+      → ((u : L) → K u u ≡ f u)
+      → Dec l₀ n₀ (suc zero) f
+  unfolding red-mul red-inv
+  dec1-ii H K hl~hr hr~hd hd~kl kl~kr kd~m Z = (λ φ. red→loop l₀ Z (e φ), spec)
+    where
+      dh : (Map∗ N n₀ (ΩP Z)).0 → Red l₀ Z
+      dh φ = loop-product l₀ Z λ u v. φ.0 (H u v)
+
+      dk : (Map∗ N n₀ (ΩP Z)).0 → Red l₀ Z
+      dk φ = loop-product l₀ Z λ u v. φ.0 (K u v)
+
+      e : (Map∗ N n₀ (ΩP Z)).0 → Red l₀ Z
+      e φ = red-mul l₀ Z (red-mul l₀ Z (red-inv l₀ Z (dk φ)) (dh φ)) (dh φ)
+
+      -- The common value a = R(φ H_l) of the five restrictions.
+      a : (Map∗ N n₀ (ΩP Z)).0 → L → Ω Z
+      a φ = R l₀ Z λ u. φ.0 (H u l₀)
+
+      hr : (φ : (Map∗ N n₀ (ΩP Z)).0) → R l₀ Z (λ u. φ.0 (H l₀ u)) ≡ a φ
+      hr φ = sym (ap (R l₀ Z) (fun_ext λ u. ap φ.0 (hl~hr u)))
+
+      hd : (φ : (Map∗ N n₀ (ΩP Z)).0) → R l₀ Z (λ u. φ.0 (H u u)) ≡ a φ
+      hd φ = sym (ap (R l₀ Z) (fun_ext λ u. ap φ.0 (hr~hd u))) ∙ hr φ
+
+      kl : (φ : (Map∗ N n₀ (ΩP Z)).0) → R l₀ Z (λ u. φ.0 (K u l₀)) ≡ a φ
+      kl φ = sym (ap (R l₀ Z) (fun_ext λ u. ap φ.0 (hd~kl u))) ∙ hd φ
+
+      kr : (φ : (Map∗ N n₀ (ΩP Z)).0) → R l₀ Z (λ u. φ.0 (K l₀ u)) ≡ a φ
+      kr φ = sym (ap (R l₀ Z) (fun_ext λ u. ap φ.0 (kl~kr u))) ∙ kl φ
+
+      kd : (φ : (Map∗ N n₀ (ΩP Z)).0) → R l₀ Z (λ u. φ.0 (K u u)) ≡ R l₀ Z λ u. φ.0 (f u)
+      kd φ = ap (R l₀ Z) (fun_ext λ u. ap φ.0 (kd~m u))
+
+      Dh : (φ : (Map∗ N n₀ (ΩP Z)).0) (u : L) → (dh φ).D u u ≡ (a φ u ∙ a φ u) ∙ sym (a φ u)
+      Dh φ u =
+          loop-product-diag l₀ Z (λ u' v. φ.0 (H u' v)) u
+          ∙ ap₂ (λ h h'. (a φ u ∙ h u) ∙ sym (h' u)) (hr φ) (hd φ)
+
+      Dk : (φ : (Map∗ N n₀ (ΩP Z)).0) (u : L)
+          → (dk φ).D u u ≡ (a φ u ∙ a φ u) ∙ sym (R l₀ Z (λ u'. φ.0 (f u')) u)
+      Dk φ u =
+          loop-product-diag l₀ Z (λ u' v. φ.0 (K u' v)) u
+          ∙ ap₂ (λ h h'. (h u ∙ h' u) ∙ sym (R l₀ Z (λ w. φ.0 (K w w)) u)) (kl φ) (kr φ)
+          ∙ ap (λ h. (a φ u ∙ a φ u) ∙ sym (h u)) (kd φ)
+
+      spec : (φ : (Map∗ N n₀ (ΩP Z)).0) (u : L)
+          → φ.0 (f u) ≡ diagL l₀ (suc zero) Z (red→loop l₀ Z (e φ)) u
+      spec φ u =
+          norm-pt Z φ u
+          ∙ sym (calc-ii (a φ u) (R l₀ Z (λ u'. φ.0 (f u')) u))
+          ∙ sym (ap₂ (λ s s'. (sym s ∙ s') ∙ s') (Dk φ u) (Dh φ u))
+          ∙ sym (red-diag l₀ Z (e φ) u)

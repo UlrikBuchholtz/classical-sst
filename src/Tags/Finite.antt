@@ -1,0 +1,414 @@
+-- sst.Tags.Finite — classification of tags by increasing maps of vertex
+-- indices, and their finite enumeration. A tag is
+-- read off on the generic matrix of bits; `test t` is the test that makes
+-- the triangular tuple of proofs record exactly an increasing map.
+
+from sst.Base.Finite use Finite
+from sst.Tags.Columns use Bits, Checks, Column, Row, Tag, Test, face013, ◌∘◌
+from sst.Tags.Enumeration use Enumeration, along, enumeration→finite, filter, functions, test-inc
+from sst.Tags.Fin use All, Fin, Increasing, Ix, bools, first, inc-prop, next, true-prop, ◌≺◌
+from std.Bool use Bool, Bool-set, beq, false, false≢true, true
+from std.Equiv use Iso
+from std.HLevel use is_prop→PathP, prop→set, Π_set, Σ_prop_path, Σ_set
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pair {ℓ ℓ'} :
+    {A : Type ℓ} {B : Type ℓ'} {x y : A} {u v : B} → x ≡ y → u ≡ v → ◌≡◌ {A = A × B} (x, u) (y, v)
+pair p q = λ i. (p i, q i)
+
+-- A retract of a set is a set.
+pub retract-set {ℓ ℓ'} :
+    {A : Type ℓ} {B : Type ℓ'} (f : A → B) (g : B → A) → ((x : A) → g (f x) ≡ x) → IsSet B → IsSet A
+retract-set f g h sB x y p q = λ k i.
+    hcom 0 1 (g (sB (f x) (f y) (ap f p) (ap f q) k i))
+      [ i = 0 ↦ j. h x j | i = 1 ↦ j. h y j | k = 0 ↦ j. h (p i) j | k = 1 ↦ j. h (q i) j ]
+
+abbrev pub tuples : (n : ℕ) → All (Bits n)
+tuples zero = bools
+tuples (suc n) = record {
+  run = λ f. bools.run λ b. (tuples n).run λ v. f (b, v);
+  intro = λ f h.
+      bools.intro (λ b. (tuples n).run λ v. f (b, v))
+        λ b. (tuples n).intro (λ v. f (b, v)) λ v. h (b, v);
+  out = λ f h z.
+      (tuples n).out (λ v. f (z.0, v)) (bools.out (λ b. (tuples n).run λ v. f (b, v)) h z.0) z.1;
+}
+
+-- Code the least significant bit first.
+twice : ℕ → ℕ
+twice zero = zero
+twice (suc n) = suc (suc (twice n))
+
+unpack : ℕ → Bool × ℕ
+unpack zero = (false, zero)
+unpack (suc zero) = (true, zero)
+unpack (suc (suc k)) = ((unpack k).0, suc (unpack k).1)
+
+pack : Bool → ℕ → ℕ
+pack false k = twice k
+pack true k = suc (twice k)
+
+un-pack : (b : Bool) (k : ℕ) → unpack (pack b k) ≡ (b, k)
+unfolding unpack pack twice
+un-pack false zero = refl
+un-pack true zero = refl
+un-pack false (suc k) = ap (λ z. (z.0, suc z.1)) (un-pack false k)
+un-pack true (suc k) = ap (λ z. (z.0, suc z.1)) (un-pack true k)
+
+pub encode : (n : ℕ) → Bits n → ℕ
+encode zero b = pack b zero
+encode (suc n) v = pack v.0 (encode n v.1)
+
+pub matrix : (n : ℕ) → ℕ → Bits n
+matrix zero k = (unpack k).0
+matrix (suc n) k = ((unpack k).0, matrix n (unpack k).1)
+
+pub exhaustive : (n : ℕ) (v : Bits n) → matrix n (encode n v) ≡ v
+unfolding matrix encode
+exhaustive zero b = ap (λ z. z.0) (un-pack b zero)
+exhaustive (suc n) v =
+    ap (λ z. (z.0, matrix n z.1)) (un-pack v.0 (encode n v.1)) ∙ pair refl (exhaustive n v.1)
+
+beq-refl : (b : Bool) → beq b b ≡ true
+beq-refl false = refl
+beq-refl true = refl
+
+beq-sound : (b c : Bool) → beq b c ≡ true → b ≡ c
+beq-sound false false q = refl
+beq-sound false true q = absurd (false≢true q)
+beq-sound true false q = absurd (false≢true q)
+beq-sound true true q = refl
+
+abbrev pub get : (n : ℕ) → Ix n → Bits n → Bool
+get zero first b = b
+get zero (next i) b = elim i [ ]
+get (suc n) first v = v.0
+get (suc n) (next i) v = get n i v.1
+
+abbrev pub tab : (n : ℕ) → (Ix n → Bool) → Bits n
+tab zero f = f first
+tab (suc n) f = (f first, tab n λ i. f (next i))
+
+pub tab-get : (n : ℕ) (v : Bits n) → tab n (λ i. get n i v) ≡ v
+tab-get zero b = refl
+tab-get (suc n) v = pair refl (tab-get n v.1)
+
+pub get-tab : (n : ℕ) (f : Ix n → Bool) (i : Ix n) → get n i (tab n f) ≡ f i
+get-tab zero f first = refl
+get-tab zero f (next i) = elim i [ ]
+get-tab (suc n) f first = refl
+get-tab (suc n) f (next i) = get-tab n (λ j. f (next j)) i
+
+zeros : (n : ℕ) → Bits n
+zeros zero = false
+zeros (suc n) = (false, zeros n)
+
+blank : (n : ℕ) (i : Ix n) → get n i (zeros n) ≡ false
+unfolding zeros
+blank zero first = refl
+blank zero (next i) = elim i [ ]
+blank (suc n) first = refl
+blank (suc n) (next i) = blank n i
+
+choose : {n : ℕ} → Bool → Fin n → Fin (suc n)
+choose true i = first
+choose false i = next i
+
+-- A coordinate projection can be identified on one-hot inputs.
+pub locate : (n : ℕ) → (Bits n → Bool) → Ix n
+locate zero f = first
+locate (suc n) f = choose (f (true, zeros n)) (locate n λ v. f (false, v))
+
+pub projection : (n : ℕ) (i : Ix n) → locate n (get n i) ≡ i
+unfolding locate choose zeros
+projection zero first = refl
+projection zero (next i) = elim i [ ]
+projection (suc n) first = refl
+projection (suc n) (next i) =
+    ap (λ b. choose b (locate n (get n i))) (blank n i) ∙ ap next (projection n i)
+
+abbrev pub col : (n : ℕ) → (ℕ → Bits n) → Ix n → Column
+col n x i k = get n i (x k)
+
+-- Expose the two fields checked by the triangular tuple of proofs.
+abbrev pub diag : (n : ℕ) (R : Test) (x : ℕ → Bits n)
+    → Checks n R x
+    → (i : Ix n) → R true (col n x i) (col n x i) ≡ true
+diag zero R x h first = h
+diag zero R x h (next i) = elim i [ ]
+diag (suc n) R x h first = h.0
+diag (suc n) R x h (next i) = diag n R (λ k. (x k).1) h.2 i
+
+abbrev pub row : (n : ℕ) (R : Test) (c : Column) (x : ℕ → Bits n)
+    → Row n R c x
+    → (j : Ix n) → R false c (col n x j) ≡ true
+row zero R c x h first = h
+row zero R c x h (next i) = elim i [ ]
+row (suc n) R c x h first = h.0
+row (suc n) R c x h (next i) = row n R c (λ k. (x k).1) h.1 i
+
+abbrev pub off : (n : ℕ) (R : Test) (x : ℕ → Bits n)
+    → Checks n R x
+    → (i j : Ix n) → (i ≺ j) ≡ true
+    → R false (col n x i) (col n x j) ≡ true
+off zero R x h first first e = absurd (false≢true e)
+off zero R x h first (next j) e = elim j [ ]
+off zero R x h (next i) j e = elim i [ ]
+off (suc n) R x h first first e = absurd (false≢true e)
+off (suc n) R x h first (next j) e = row n R (λ k. (x k).0) (λ k. (x k).1) h.1 j
+off (suc n) R x h (next i) first e = absurd (false≢true e)
+off (suc n) R x h (next i) (next j) e = off n R (λ k. (x k).1) h.2 i j e
+
+pub mk-row : (n : ℕ) (R : Test) (c : Column) (x : ℕ → Bits n)
+    → ((i : Ix n) → R false c (col n x i) ≡ true)
+    → Row n R c x
+mk-row zero R c x r = r first
+mk-row (suc n) R c x r = (r first, mk-row n R c (λ k. (x k).1) λ i. r (next i))
+
+pub mk : (n : ℕ) (R : Test) (x : ℕ → Bits n)
+    → ((i : Ix n) → R true (col n x i) (col n x i) ≡ true)
+    → ((i j : Ix n) → (i ≺ j) ≡ true → R false (col n x i) (col n x j) ≡ true)
+    → Checks n R x
+mk zero R x d r = d first
+mk (suc n) R x d r = (d first, mk-row n R (λ k. (x k).0) (λ k. (x k).1) λ i. r first (next i) refl,
+    mk n R (λ k. (x k).1) (λ i. d (next i)) λ i j. r (next i) (next j))
+
+pub row-prop : (n : ℕ) (R : Test) (c : Column) (x : ℕ → Bits n) (u v : Row n R c x) → u ≡ v
+row-prop zero R c x u v = true-prop u v
+row-prop (suc n) R c x u v = pair (true-prop u.0 v.0) (row-prop n R c (λ k. (x k).1) u.1 v.1)
+
+pub checks-prop : (n : ℕ) (R : Test) (x : ℕ → Bits n) (u v : Checks n R x) → u ≡ v
+checks-prop zero R x u v = true-prop u v
+checks-prop (suc n) R x u v = λ i. (true-prop u.0 v.0 i,
+    row-prop n R (λ k. (x k).0) (λ k. (x k).1) u.1 v.1 i, checks-prop n R (λ k. (x k).1) u.2 v.2 i)
+
+-- On the diagonal verify the proposed coordinate on every tuple.
+-- Above it only the strict inequality remains to be checked.
+sample : (t : ℕ) → Column → Bits t → Bool
+sample t c v = c (encode t v)
+
+pub index : (t : ℕ) → Column → Ix t
+index t c = locate t (sample t c)
+
+agrees : (t : ℕ) → Column → Bits t → Bool
+agrees t c v = beq (sample t c v) (get t (index t c) v)
+
+pub test : ℕ → Test
+test t true c d = (tuples t).run (agrees t c)
+test t false c d = index t c ≺ index t d
+
+pub read : {p t : ℕ} → Tag p t → Ix p → Ix t
+read {p} {t} u i = index t (col p (λ k. u.bits (matrix t k)) i)
+
+same-yes : {b c : Bool} → b ≡ c → beq b c ≡ true
+same-yes {b} e = ap (beq b) (sym e) ∙ beq-refl b
+
+order : {n : ℕ} {i j k l : Fin n} → i ≡ k → j ≡ l → (k ≺ l) ≡ true → (i ≺ j) ≡ true
+order p q h = ap (λ z. z.0 ≺ z.1) (pair p q) ∙ h
+
+abbrev pub pick : (p t : ℕ) → (Ix p → Ix t) → Bits t → Bits p
+pick p t f v = tab p λ i. get t (f i) v
+
+selected : (p t : ℕ) (f : Ix p → Ix t) (x : ℕ → Bits t) (i : Ix p) (k : ℕ)
+    → col p (λ a. pick p t f (x a)) i k ≡ col t x (f i) k
+selected p t f x i k = get-tab p (λ j. get t (f j) (x k)) i
+
+-- Select the triangular tuple directly. Each recursive tail of pick
+-- reduces to the smaller pick, so the projections need no column casts.
+mod _ (t : ℕ) (R : Test) (x : ℕ → Bits t) (h : Checks t R x) where
+  abbrev pub take-row : (p : ℕ) (f : Ix p → Ix t) (i : Ix t)
+      → ((j : Ix p) → (i ≺ f j) ≡ true)
+      → Row p R (col t x i) λ a. pick p t f (x a)
+  take-row zero f i e = off t R x h i (f first) (e first)
+  take-row (suc p) f i e =
+      (off t R x h i (f first) (e first), take-row p (λ j. f (next j)) i λ j. e (next j))
+
+  abbrev pub take-checks :
+      (p : ℕ) (f : Ix p → Ix t) → Increasing f → Checks p R λ a. pick p t f (x a)
+  take-checks zero f inc = diag t R x h (f first)
+  take-checks (suc p) f inc = (diag t R x h (f first),
+      take-row p (λ j. f (next j)) (f first) λ j. inc first (next j) refl,
+      take-checks p (λ j. f (next j)) λ i j. inc (next i) (next j))
+
+abbrev pub direct : {p t : ℕ} (f : Ix p → Ix t) → Increasing f → Tag p t
+direct {p} {t} f inc = record { bits = pick p t f; tests = λ R x h. take-checks t R x h p f inc }
+
+-- Classification: a tag is determined by the increasing map it reads off.
+input : (t : ℕ) (i : Ix t) → index t (col t (matrix t) i) ≡ i
+unfolding index sample
+input t i = ap (locate t) (λ k v. get t i (exhaustive t v k)) ∙ projection t i
+
+diagonal : (t : ℕ) (i : Ix t) (v : Bits t) → agrees t (col t (matrix t) i) v ≡ true
+unfolding agrees sample
+diagonal t i v = same-yes (ap (get t i) (exhaustive t v) ∙ sym (ap (λ j. get t j v) (input t i)))
+
+valid : (t : ℕ) → Checks t (test t) (matrix t)
+unfolding test
+valid t =
+    mk t (test t) (matrix t) (λ i. (tuples t).intro (agrees t (col t (matrix t) i)) (diagonal t i))
+      λ i j. order (input t i) (input t j)
+
+output : {p t : ℕ} (u : Tag p t) → Checks p (test t) λ k. u.bits (matrix t k)
+output {t = t} u = u.tests (test t) (matrix t) (valid t)
+
+pub strict : {p t : ℕ} (u : Tag p t) → Increasing (read u)
+unfolding read test
+strict {p} {t} u = off p (test t) (λ k. u.bits (matrix t k)) (output u)
+
+pub coordinate :
+    {p t : ℕ} (u : Tag p t) (i : Ix p) (v : Bits t) → get p i (u.bits v) ≡ get t (read u i) v
+unfolding read test agrees sample
+coordinate {p} {t} u i v =
+    sym (ap (λ z. get p i (u.bits z)) (exhaustive t v))
+    ∙ beq-sound (sample t c v) (get t (read u i) v) proof
+  where
+    c : Column
+    c = col p (λ k. u.bits (matrix t k)) i
+
+    proof : agrees t c v ≡ true
+    proof = (tuples t).out (agrees t c) (diag p (test t) (λ k. u.bits (matrix t k)) (output u) i) v
+
+respects : {p t : ℕ} (f : Ix p → Ix t)
+    → Increasing f
+    → (R : Test) (x : ℕ → Bits t) → Checks t R x
+    → Checks p R λ k. pick p t f (x k)
+respects {p} {t} f inc R x h = mk p R (λ k. pick p t f (x k)) d r
+  where
+    change : (i : Ix p) → col p (λ k. pick p t f (x k)) i ≡ col t x (f i)
+    change i = λ l k. selected p t f x i k l
+
+    d : (i : Ix p)
+        → R true (col p (λ k. pick p t f (x k)) i) (col p (λ k. pick p t f (x k)) i) ≡ true
+    d i = ap (λ c. R true c c) (change i) ∙ diag t R x h (f i)
+
+    r : (i j : Ix p)
+        → (i ≺ j) ≡ true
+        → R false (col p (λ k. pick p t f (x k)) i) (col p (λ k. pick p t f (x k)) j) ≡ true
+    r i j e =
+        ap (λ c. R false c (col p (λ k. pick p t f (x k)) j)) (change i)
+        ∙ ap (R false (col t x (f i))) (change j)
+        ∙ off t R x h (f i) (f j) (inc i j e)
+
+-- The classified mask: the same bits as `direct`, with proofs by `mk`.
+pub write : {p t : ℕ} (f : Ix p → Ix t) → Increasing f → Tag p t
+write {p} {t} f inc = record { bits = pick p t f; tests = respects f inc }
+
+-- Two tags with the same bits are equal: the proof field is a proposition.
+pub tag-path : {p t : ℕ} (u v : Tag p t) → u.bits ≡ v.bits → u ≡ v
+tag-path {p} u v q = λ i. record {
+  bits = q i;
+  tests = λ R x z.
+      is_prop→PathP (λ j. Checks p R λ a. q j (x a)) (λ j. checks-prop p R λ a. q j (x a))
+        (u.tests R x z) (v.tests R x z) i;
+}
+
+pub write-read : {p t : ℕ} (u : Tag p t) → write (read u) (strict u) ≡ u
+unfolding write
+write-read {p} u =
+    tag-path _ u λ k v. (ap (tab p) (λ l i. sym (coordinate u i v) l) ∙ tab-get p (u.bits v)) k
+
+pub direct-write : {p t : ℕ} (f : Ix p → Ix t) (inc : Increasing f) → direct f inc ≡ write f inc
+unfolding write
+direct-write f inc = tag-path (direct f inc) (write f inc) refl
+
+pub read-write : {p t : ℕ} (f : Ix p → Ix t) (inc : Increasing f) → read (write f inc) ≡ f
+unfolding read write
+read-write {p} {t} f inc =
+    λ k i. (ap (index t) (λ l n. selected p t f (matrix t) i n l) ∙ input t (f i)) k
+
+abbrev pub Selection : ℕ → ℕ → Type 0
+Selection p t = (f : Ix p → Ix t) × Increasing f
+
+abbrev pub selections : (p t : ℕ) → Iso (Selection p t) (Tag p t)
+selections p t = record {
+  fun = λ z. write z.0 z.1;
+  inv = λ u. (read u, strict u);
+  rinv = write-read;
+  linv = λ z. Σ_prop_path (λ f. inc-prop f) (read-write z.0 z.1);
+}
+
+-- Compare actual masks by their action on vertex indices.
+pub read-compose :
+    {p n t : ℕ} (s : Tag n t) (u : Tag p n) (i : Ix p) → read (s ∘ u) i ≡ read s (read u i)
+read-compose {t = t} s u i =
+    sym (projection t _)
+    ∙ ap (locate t) (λ k v.
+      (sym (coordinate (s ∘ u) i v) ∙ coordinate u i (s.bits v) ∙ coordinate s (read u i) v) k)
+    ∙ projection t _
+
+pub by-read : {p t : ℕ} (u v : Tag p t) → ((i : Ix p) → read u i ≡ read v i) → u ≡ v
+by-read {p} {t} u v h = tag-path u v λ k z.
+    (sym (tab-get p (u.bits z))
+        ∙ ap (tab p)
+            (λ l i. (coordinate u i z ∙ ap (λ j. get t j z) (h i) ∙ sym (coordinate v i z)) l)
+        ∙ tab-get p (v.bits z))
+      k
+
+pub indices : (t : ℕ) → IsSet (Ix t)
+indices t = retract-set (get t) (locate t) (projection t) (Π_set λ _. Bool-set)
+
+pub tags-set : (p t : ℕ) → IsSet (Tag p t)
+tags-set p t =
+    retract-set (selections p t).inv (selections p t).fun (selections p t).rinv
+      (Σ_set (Π_set λ _. indices t) λ f. prop→set (inc-prop f))
+
+pub finite : (p t : ℕ) → Enumeration (Tag p t)
+finite p t =
+    along (filter Increasing inc-prop test-inc (functions (suc p) (suc t))) (selections p t)
+
+-- For sst.Placement (the `Masks` interface): tags form a finite set.
+pub tags-finite : (p t : ℕ) → Finite (Tag p t)
+tags-finite p t = enumeration→finite (finite p t)
+
+-- An excess of requested coordinates gives an empty enumeration.
+abbrev pub fits : ℕ → ℕ → Bool
+fits zero t = true
+fits (suc p) zero = false
+fits (suc p) (suc t) = fits p t
+
+pred : {t : ℕ} → Ix (suc t) → Ix t
+pred first = first
+pred (next i) = i
+
+smaller : {t : ℕ} (a b c : Ix (suc t)) → (a ≺ b) ≡ true → (b ≺ c) ≡ true → (pred b ≺ pred c) ≡ true
+unfolding pred
+smaller first first c e q = absurd (false≢true e)
+smaller (next a) first c e q = absurd (false≢true e)
+smaller a (next b) first e q = absurd (false≢true q)
+smaller a (next b) (next c) e q = q
+
+tail : {p t : ℕ} (f : Ix (suc p) → Ix (suc t))
+    → Increasing f
+    → Increasing λ (i : Ix p). pred (f (next i))
+tail f inc i j h =
+    smaller (f first) (f (next i)) (f (next j)) (inc first (next i) refl) (inc (next i) (next j) h)
+
+impossible {ℓ} : {A : Type ℓ} (i j : Ix zero) → (i ≺ j) ≡ true → A
+impossible first first e = absurd (false≢true e)
+impossible first (next j) e = elim j [ ]
+impossible (next i) j e = elim i [ ]
+
+pub bound : (p t : ℕ) (f : Ix p → Ix t) → Increasing f → fits p t ≡ true
+bound zero t f inc = refl
+bound (suc p) zero f inc = impossible (f first) (f (next first)) (inc first (next first) refl)
+bound (suc p) (suc t) f inc = bound p t (λ i. pred (f (next i))) (tail f inc)
+
+no-count {ℓ} : {A : Type ℓ} (e : Enumeration A) → (A → ⊥) → e.0 ≡ zero
+no-count {A = A} e h = go e.0 e.1
+  where
+    go : (n : ℕ) → Iso (Fin n) A → n ≡ zero
+    go zero d = refl
+    go (suc n) d = absurd (h (d.fun first))
+
+pub no-tags : (p t : ℕ) → fits p t ≡ false → (finite p t).0 ≡ zero
+no-tags p t bad = no-count (finite p t) λ u. false≢true (sym bad ∙ bound p t (read u) (strict u))
+
+-- What `read` needs to compute on literal tags, for literal comparisons
+-- downstream (e.g. Sections.shared).
+pub unfolding reading =
+    (read, index, locate, sample, encode, pack, twice, matrix, unpack, choose, zeros)
+
+test-read : read face013 (next (next first)) ≡ next (next (next first))
+unfolding reading
+test-read = refl

@@ -1,0 +1,246 @@
+-- sst.Comparison.CentreTests — instances of the generic centre comparison
+-- (Comparison.CentreGeneric). The grades of sst.Cat.Displayed are tags
+-- decorated by the order of [1]. The first step's restrictions and the
+-- coherence of the second step's centre across rows determine the stage-2
+-- restrictions of the displayed run.
+
+from sst.Cat.Displayed use Le, displayed, displayed-laws, half, le-prop, le-trans, parity
+from sst.Comparison.CentreGeneric use
+    Deco, carry, deco, face-assoc, face₁, restriction-at, star₁, st₀, v₀, v₁
+from sst.Comparison.Run use restriction-at as restriction-atR, st₀ as stR, v₀ as vR
+from sst.Placement.Iteration use columns, columns-laws, run
+from sst.Placement.State use State, moves-contr
+from sst.Placement.Step use F⁺, Grades, Laws, L⁺, advance, assembled, masks
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use
+    compare, literal, start, start_adequate, start_names, start_of, start_system, start_vertices,
+    vertex_bank
+from sst.Tags.Columns use Tag, ◌∘◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, subst, subst_refl, ◌∙◌, ◌≡◌
+
+-- The displayed grades at σ = suc as a decoration.
+abbrev pub disp : Deco
+disp = record {
+  a = λ n. half (suc n);
+  Q = λ d m. Le (parity (suc d)) (parity (suc m));
+  qc = λ {k} {d} {m} q r. le-trans (parity (suc k)) (parity (suc d)) (parity (suc m)) r q;
+  qp = λ d m. le-prop (parity (suc d)) (parity (suc m));
+}
+
+pub disp-grades : ◌≡◌ {A = Grades} (deco disp) (displayed λ n. suc n)
+disp-grades = refl
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  -- The generic first state is the displayed run's.
+  pub st₀-run : (X : Type ℓ)
+      → unfold start_of start in
+        ◌≡◌ {A = State {ℓ} (masks (displayed λ n. suc n))}
+          (st₀ disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 λ _. Unit {ℓ})
+          (start_of
+            (masks (displayed λ n. suc n))
+            (displayed-laws λ n. suc n).P-set
+            (displayed-laws λ n. suc n).mono
+            (displayed-laws λ n. suc n).P-finite
+            op X)
+  unfolding start_of start
+  st₀-run X = refl
+
+  -- Grade zero at every row: re-derives Displayed.restriction (m = 1, d = 0).
+  abbrev pub restriction :
+      (X : Type ℓ) (D : (Tag zero zero → X) → Type ℓ) {d m : ℕ}
+      (t : (displayed λ n. suc n).T (suc d) (suc m))
+      (u : L⁺
+        (displayed λ n. suc n)
+        (displayed-laws λ n. suc n)
+        (st₀ disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 D)
+        D op
+        (v₀ disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 D)
+        m)
+      → F⁺
+          (displayed λ n. suc n)
+          (displayed-laws λ n. suc n)
+          (st₀ disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 D)
+          D op
+          (v₀ disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 D)
+          t u
+        ≡ (λ w. u.0 (t.0 ∘ w),
+            λ l. u.1 ((displayed λ n. suc n).comp {k = zero} {d = suc d} {m = suc m} t l))
+  restriction X D {d} {m} t u =
+      restriction-at disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 D t u
+
+  -- Shorthands at the displayed grades, with the rows written out.
+  abbrev pub L₁ : (X : Type ℓ) (D : (Tag zero zero → X) → Type ℓ) → ℕ → Type ℓ
+  L₁ X D m =
+      L⁺ (displayed λ n. suc n) (displayed-laws λ n. suc n)
+        (st₀ disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 D) D op
+        (v₀ disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 D) m
+
+  abbrev pub cmp : {k d m : ℕ}
+      → (displayed λ n. suc n).T (suc d) (suc m)
+      → (displayed λ n. suc n).T (suc k) (suc d)
+      → (displayed λ n. suc n).T (suc k) (suc m)
+  cmp {k} {d} {m} t l = (displayed λ n. suc n).comp {k = suc k} {d = suc d} {m = suc m} t l
+
+  -- The restriction of the first step (along the run's centre v₀).
+  abbrev pub F₁ : (X : Type ℓ) (D : (Tag zero zero → X) → Type ℓ) {d m : ℕ}
+      → (displayed λ n. suc n).T (suc d) (suc m)
+      → L₁ X D m
+      → L₁ X D d
+  F₁ X D {d} {m} t y =
+      F⁺ (displayed λ n. suc n) (displayed-laws λ n. suc n)
+        (st₀ disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 D) D op
+        (v₀ disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 D) {d = d} {m = m} t y
+
+  abbrev pub fc : (X : Type ℓ) (D : (Tag zero zero → X) → Type ℓ) {d m : ℕ}
+      → (displayed λ n. suc n).T (suc d) (suc m)
+      → L₁ X D m
+      → L₁ X D d
+  fc X D {d} {m} t y =
+      face₁ disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 D {d = d} {m = m} t y
+
+  -- Grade one as paths: the centre of the second contraction at the row
+  -- (t, l), followed by the first step's restrictions, is the restriction
+  -- along t ∘ l followed by the associativity of the faces.
+  pub star₂ :
+      (X : Type ℓ) (D : (Tag zero zero → X) → Type ℓ) {d m : ℕ} (y : L₁ X D m)
+      (t : (displayed λ n. suc n).T (suc d) (suc m))
+      (l : (displayed λ n. suc n).T (suc zero) (suc d))
+      → (v₁ disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 D).0
+            (record { m = m; d = d; s = t; l = l }, y)
+          ∙ (restriction X D {d = zero} {m = d} l (F₁ X D {d = d} {m = m} t y)
+              ∙ ap (fc X D {d = zero} {m = d} l) (restriction X D {d = d} {m = m} t y))
+        ≡ restriction X D {d = zero} {m = m} (cmp {k = zero} {d = d} {m = m} t l) y
+          ∙ face-assoc disp
+              (displayed-laws λ n. suc n)
+              op X
+              (op X).0
+              (op X).1
+              D
+              {k = zero}
+              {d = d}
+              {m = m}
+              t l y
+  star₂ X D y t l = star₁ disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 D y t l
+
+  -- Grade one: the stage-2 restriction of the displayed run, along the
+  -- mask t, carries the value δ (t ∘ l) along the centre v₁ of the second
+  -- contraction; read through the stage-1 restrictions it is the value at
+  -- the face, carried along the associativity of the faces.
+  pub carry₂ :
+      (X : Type ℓ) (D : (Tag zero zero → X) → Type ℓ) (Dm : L₁ X D zero → Type ℓ) {d m : ℕ}
+      (y : L₁ X D m) (t : (displayed λ n. suc n).T (suc d) (suc m))
+      (l : (displayed λ n. suc n).T (suc zero) (suc d))
+      (δ : Dm (F₁ X D {d = zero} {m = m} (cmp {k = zero} {d = d} {m = m} t l) y))
+      → subst Dm (ap (fc X D {d = zero} {m = d} l) (restriction X D {d = d} {m = m} t y)) (
+          subst Dm (restriction X D {d = zero} {m = d} l (F₁ X D {d = d} {m = m} t y)) (
+            subst Dm
+              ((v₁ disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 D).0
+                (record { m = m; d = d; s = t; l = l }, y))
+              δ))
+        ≡ subst Dm
+            (face-assoc disp
+              (displayed-laws λ n. suc n)
+              op X
+              (op X).0
+              (op X).1
+              D
+              {k = zero}
+              {d = d}
+              {m = m}
+              t l y)
+            (subst Dm (restriction X D {d = zero} {m = m} (cmp {k = zero} {d = d} {m = m} t l) y) δ)
+  carry₂ X D Dm y t l δ = carry disp (displayed-laws λ n. suc n) op X (op X).0 (op X).1 D Dm y t l δ
+
+  -- The restriction of the displayed run at stage 2 is the transport along
+  -- v₁ of carry₂, by conversion.
+  pub stage₂ :
+      unfold run start_of start advance assembled in
+      (q : (p : (X : Type ℓ) × ((Tag zero zero → X) → Type ℓ)) × (((run op
+                (displayed λ n. suc n)
+                (displayed-laws λ n. suc n)
+                (suc zero)).at
+              p).bank.L
+            zero
+          → Type ℓ))
+      (d m : ℕ) (t : (displayed λ n. suc n).T (suc (suc d)) (suc (suc m)))
+      (x : ((run op (displayed λ n. suc n) (displayed-laws λ n. suc n) (suc (suc zero))).at
+          q).bank.L
+        m)
+      → ((run op (displayed λ n. suc n) (displayed-laws λ n. suc n) (suc (suc zero))).at q).bank.F
+          {d = d} {m = m} t x
+        ≡ (F₁ q.0.0 q.0.1 {d = suc d} {m = suc m} t x.0,
+            λ l.
+              subst q.1
+                ((v₁ disp (displayed-laws λ n. suc n) op q.0.0 (op q.0.0).0 (op q.0.0).1 q.0.1).0
+                  (record { m = suc m; d = suc d; s = t; l = l }, x.0))
+                (x.1 (
+                  (displayed λ n. suc n).comp {k = suc zero} {d = suc (suc d)} {m = suc (suc m)} t
+                    l)))
+  unfolding run start_of start advance assembled
+  stage₂ q d m t x = refl
+
+-- ── Grade zero over any grades, and the columns
+
+-- Centre comparison at grade zero for any grades: the restriction of the first step
+-- along the run's centre is the restriction along the literal move.
+mod _ {ℓ} (𝔾 : Grades) (law : Laws 𝔾) (op : Operation {ℓ}) (X : Type ℓ)
+    (E : (𝔾.P zero → X) → Type ℓ) where
+  abbrev pub stv : State {ℓ} (masks 𝔾)
+  stv = record {
+    bank = vertex_bank (masks 𝔾) X;
+    system = start_system (masks 𝔾) law.P-set law.mono law.P-finite (op X).0;
+    names = start_names (masks 𝔾) law.P-set law.mono law.P-finite (op X).0;
+    vertices = start_vertices (masks 𝔾) law.P-set law.mono law.P-finite (op X).0;
+    adequate = start_adequate (masks 𝔾) law.P-set law.mono law.P-finite (op X).0 (op X).1;
+  }
+
+  pub restriction-lit :
+      {d m : ℕ} (t : 𝔾.T (suc d) (suc m))
+      (y : L⁺ 𝔾 law stv E op (literal (masks 𝔾) law.P-set law.mono law.P-finite (op X).0) m)
+      → F⁺ 𝔾 law stv E op (moves-contr (masks 𝔾) stv.bank stv.system stv.adequate).0 t y
+        ≡ F⁺ 𝔾 law stv E op (literal (masks 𝔾) law.P-set law.mono law.P-finite (op X).0) t y
+  restriction-lit t y = λ i.
+      F⁺ 𝔾 law stv E op (compare (masks 𝔾) law.P-set law.mono law.P-finite (op X).0 (op X).1 i) t y
+
+-- Comparison.Run.restriction-at, re-derived from restriction-lit: at the
+-- columns the literal table is refl, and transport along it is subst_refl.
+pub columns-restriction-at {ℓ} :
+    (op : Operation {ℓ}) (X : Type ℓ) (E : (Tag zero (suc zero) → X) → Type ℓ) {d m : ℕ}
+    (x : (u : Tag zero (suc (suc m)) → X) × ((l : Tag (suc zero) (suc (suc m))) → E λ v. u (l ∘ v)))
+    (t : Tag (suc (suc d)) (suc (suc m)))
+    → F⁺
+        (columns λ n. suc n)
+        (columns-laws λ n. suc n)
+        (stR op X)
+        E op
+        (vR op X)
+        {d = d}
+        {m = m}
+        t x
+      ≡ (λ u. x.0 (t ∘ u), λ l. x.1 (t ∘ l))
+unfolding start_of start literal
+columns-restriction-at op X E {d} {m} x t =
+    restriction-lit (columns λ n. suc n) (columns-laws λ n. suc n) op X E t x ∙ λ i.
+    (λ u. x.0 (t ∘ u), λ l. subst_refl E (x.1 (t ∘ l)) i)
+
+-- It has the type of Run.restriction-at.
+pub columns-restriction-at-type {ℓ} :
+    (op : Operation {ℓ}) (X : Type ℓ) (E : (Tag zero (suc zero) → X) → Type ℓ) {d m : ℕ}
+    (x : (u : Tag zero (suc (suc m)) → X) × ((l : Tag (suc zero) (suc (suc m))) → E λ v. u (l ∘ v)))
+    (t : Tag (suc (suc d)) (suc (suc m)))
+    → ◌≡◌
+        {A = F⁺
+            (columns λ n. suc n)
+            (columns-laws λ n. suc n)
+            (stR op X)
+            E op
+            (vR op X)
+            {d = d}
+            {m = m}
+            t x
+          ≡ (λ u. x.0 (t ∘ u), λ l. x.1 (t ∘ l))}
+        (columns-restriction-at op X E x t)
+        (restriction-atR op X E x t)
+unfolding columns-restriction-at restriction-atR restriction-lit
+columns-restriction-at-type op X E x t = refl

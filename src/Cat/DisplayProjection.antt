@@ -1,0 +1,64 @@
+-- Project to vertex zero, with the fibre path at each earlier stage.
+-- At a checkpoint the base row and the retained slots can vary
+-- independently, so the codomain must depend only on the base row.
+from sst.Cat.DisplayElements use Elements, Row, face, lower, old, point, previous, restrict
+from sst.Cat.DisplayMasks use Addr, here, kit, older
+from sst.Cat.DisplaySmall use First, at, initial, read
+from sst.Cat.Universe use v₀
+from sst.Cat.VertexSlots use slot, square
+from sst.Placement.Iteration use run
+from sst.Placement.Step use advance, assembled
+from sst.Placement.Supply use Operation
+from sst.Tags.Columns use Tag, ◌∘◌
+from std.Equiv use ◌≃◌
+from std.Logic use Lift
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, path_j, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  abbrev pub Object : (q : ℕ) (x : Addr q) → Row op q x → Type (ℓ + 1)
+  Object zero x b = Lift {ℓ, ℓ + 1} (at op x b (v₀ x.m))
+  Object (suc q) x b = Object q (older x) (old op q x b)
+
+  abbrev pub view : (q : ℕ) (x : Addr q) (b : Row op q x) → Elements op q x b → Object q x b
+  view zero x b z = (initial op x b).0 z (v₀ x.m)
+  view (suc q) x b z = view q (older x) (old op q x b) (previous op q x b z)
+
+  abbrev pub Comparison : Type (ℓ + 1)
+  Comparison =
+      (q : ℕ) (b : Row op q (here q))
+      → (e : First op q b ≃ Object q (here q) b) × ((z : Elements op q (here q) b)
+          → e.0 (read op q b z) ≡ view q (here q) b z)
+
+  abbrev pub Vertices : Type (ℓ + 1)
+  Vertices =
+      (x y : Addr zero) (s : Tag x.m y.m) (b : Row op zero y) (t : Tag zero x.m)
+      → (e : Lift {ℓ, ℓ + 1} (at op y b (s ∘ t))
+          ≃ Lift {ℓ, ℓ + 1} (at op x (face op zero x y s b) t))
+        × ((z : Elements op zero y b)
+            → (initial op x (face op zero x y s b)).0 (restrict op zero x y s z) t
+              ≡ e.0 ((initial op y b).0 z (s ∘ t)))
+
+  pub vertices : Vertices
+  vertices a b t u l = (slot op a b t u l, square op a b t u l)
+
+  pub preserve : (q : ℕ) (x y : Addr q) (s : Tag x.m y.m)
+      → s ∘ v₀ x.m ≡ v₀ y.m
+      → (b : Row op q y)
+      → (e : Object q y b ≃ Object q x (face op q x y s b)) × ((z : Elements op q y b)
+          → view q x (face op q x y s b) (restrict op q x y s z) ≡ e.0 (view q y b z))
+  unfolding run advance assembled point kit
+  preserve zero x y s p b =
+      path_j
+        (λ t _.
+          (e : Lift {ℓ, ℓ + 1} (at op y b t) ≃ Object zero x (face op zero x y s b))
+          × ((z : Elements op zero y b)
+              → view zero x (face op zero x y s b) (restrict op zero x y s z)
+                ≡ e.0 ((initial op y b).0 z t)))
+        (vertices x y s b (v₀ x.m)) p
+  preserve (suc q) x y s p b =
+      let h = preserve q (older x) (older y) s p (old op q y b) in
+      (h.0,
+        λ z.
+          ap (view q (older x) (old op q x (face op (suc q) x y s b))) (lower op q x y s b z)
+          ∙ h.1 (previous op q y b z))

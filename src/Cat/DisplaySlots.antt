@@ -1,0 +1,159 @@
+-- sst.Cat.DisplaySlots — the two successive updates 𝒰fam, Elfam of the
+-- displayed run at a variable odd stage.
+-- Masks are in the current grades. The callers supply their commuting
+-- squares; no paths between grades or literal state comparisons are used.
+from sst.Base.ColimitFacts use Π_precomp-equiv
+from sst.Cat.DisplayRows use
+    W, drop, drop-base, drop-display, drop-res, next, one-slot, res, slot-map, slot-square
+from sst.Cat.Universe use Elfam, Odd, law, mask, up', 𝒰fam, 𝔾
+from sst.Comparison.Equivs use subst_equiv, Π_equiv, Σ_over
+from sst.Placement.Iteration use Stage, run
+from sst.Placement.State use State
+from sst.Placement.Step use Grades, Laws, advance, assembled, masks, shift, shift-laws
+from sst.Placement.Supply use Operation
+from std.Equiv use IsEquiv, comp_equiv, comp_iso, ◌≃◌
+from std.Logic use Lift
+from std.Nat use suc, zero, ℕ
+from std.Path use PathP, ap, from_path_p, subst, subst-∙, to_path_p, ◌∙◌, ◌≡◌
+
+abbrev pub two : ℕ → ℕ
+two i = suc (suc i)
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) (n : ℕ) (odd : Odd (up' op zero (suc n))) where
+  abbrev pub A : Stage {ℓ + 1}
+  A = run op (𝔾 op) (law op) (suc n)
+
+  abbrev pub G : Grades
+  G = A.grades
+
+  abbrev pub L : Laws G
+  L = A.laws
+
+  abbrev pub vertical : G.T zero (suc zero)
+  vertical = mask op (suc n) zero odd
+
+  mod _ (X : A.H) where
+    abbrev pub S : State {ℓ + 1} (masks G)
+    S = A.at X
+
+    abbrev pub E : S.bank.L zero → Type (ℓ + 1)
+    E = 𝒰fam op n odd X
+
+    abbrev pub J : Grades
+    J = shift G
+
+    abbrev pub K : Laws J
+    K = shift-laws G L
+
+    abbrev pub N : State {ℓ + 1} (masks J)
+    N = next G L S E op
+
+    abbrev pub D : N.bank.L zero → Type (ℓ + 1)
+    unfolding run advance
+    D = Elfam op (suc n) odd X E λ c u. u.0
+
+    abbrev pub T : State {ℓ + 1} (masks (shift J))
+    T = next J K N D op
+
+    -- Read u_j at the restriction of the old fibre point. The entire
+    -- dependence on display data is through that point.
+    mod _ {a m : ℕ} (v : J.T a m) (l : J.T zero m) (j : G.T zero (suc a))
+        (h : G.comp l vertical ≡ G.comp v j) (b : N.bank.L a) where
+      abbrev pub Value : unfold assembled in W G S v b.0 → Type (ℓ + 1)
+      unfolding assembled
+      Value w = Lift {ℓ, ℓ + 1} ((b.1 j).0 (res G S v vertical l j h w))
+
+      pub normalise :
+          unfold assembled in (w : W J N v b) → D (N.bank.F l w.0) ≃ Value (drop G L S E op v w)
+      unfolding D run advance assembled
+      normalise w = one-slot G L S E op v vertical l j h b w λ c u e. Lift {ℓ, ℓ + 1} (u.0 e)
+
+    -- Reindex before normalising: then we can use exactly the chosen
+    -- square for each tag, with no transport along an inverse law.
+    unfoldable pub indexed : {a m : ℕ} (v : G.T (two a) (two m))
+        → IsEquiv (G.comp {k = zero} v)
+        → (J.T zero (suc a) → ⊥)
+        → {I : Type 0} (d : I ≃ J.T zero (suc m)) (j : I → G.T zero (two a))
+          (h : (l : I) → G.comp (d.0 l) vertical ≡ G.comp v (j l)) (b : T.bank.L a)
+        → unfold assembled in
+          W (shift J) T v b ≃ ((w : W G S v b.0.0) × ((l : I) → Value v (d.0 l) (j l) (h l) b.0 w))
+    unfolding assembled drop-base
+    indexed {a} {m} v bij empty {I} d j h b = comp_equiv (drop-display J K N D op v b empty) (
+        Σ_over (λ w. (l : I) → Value v (d.0 l) (j l) (h l) b.0 w) (drop-base G L S E op v b.0 bij)
+          λ w.
+            comp_equiv (λ u l. u (d.0 l), Π_precomp-equiv (λ t. D (N.bank.F t w.0)) d)
+              (Π_equiv λ l. normalise v (d.0 l) (j l) (h l) b.0 w))
+
+    -- Both steps at once, indexed by display masks. The hypotheses are
+    -- solely about masks in the current grades.
+    unfoldable pub coordinates : {a m : ℕ} (v : G.T (two a) (two m))
+        → IsEquiv (G.comp {k = zero} v)
+        → (J.T zero (suc a) → ⊥)
+        → (j : J.T zero (suc m) → G.T zero (two a))
+          (h : (l : J.T zero (suc m)) → G.comp l vertical ≡ G.comp v (j l)) (b : T.bank.L a)
+        → unfold assembled in
+          W (shift J) T v b
+          ≃ ((w : W G S v b.0.0) × ((l : J.T zero (suc m)) → Value v l (j l) (h l) b.0 w))
+    unfolding assembled drop-base
+    coordinates {a} {m} v bij empty j h b = comp_equiv (drop-display J K N D op v b empty) (
+        Σ_over (λ w. (l : J.T zero (suc m)) → Value v l (j l) (h l) b.0 w)
+          (drop-base G L S E op v b.0 bij) λ w. Π_equiv λ l. normalise v l (j l) (h l) b.0 w)
+
+    -- The subsequent face (s,t) and one display slot l of that face.
+    -- Its base slots upstairs and downstairs are i and j respectively.
+    mod _ {a m k d : ℕ} (v : G.T (two a) (two m)) (r : G.T (two k) (two d))
+        (s : G.T (two d) (two m)) (t : G.T (two k) (two a)) (h : G.comp s r ≡ G.comp v t)
+        (l : J.T zero (suc d)) (i : G.T zero (two a)) (j : G.T zero (two k))
+        (hi : G.comp (J.comp s l) vertical ≡ G.comp v i) (hj : G.comp l vertical ≡ G.comp r j)
+        (b : T.bank.L a) where
+      -- Slot-map still has access to the base q-cells in w. No
+      -- display q-cell has been chosen yet.
+      pub restrict-value :
+          unfold assembled in
+          (w : W J N v b.0)
+          → Value v (J.comp s l) i hi b.0 (drop G L S E op v w)
+            ≃ Value r l j hj (N.bank.F t b.0) (res G S v r s t h (drop G L S E op v w))
+      unfolding assembled
+      restrict-value w =
+          let c = N.bank.F t b.0 in
+          let P = Value v (J.comp s l) i hi b.0 in
+          let Q = Value r l j hj c in
+          comp_equiv
+            (slot-map J K N D op v r s t h l b (λ u. P (drop G L S E op v u))
+              (λ u. Q (drop G L S E op r u)) (normalise v (J.comp s l) i hi b.0)
+              (normalise r l j hj c) w)
+            (subst_equiv Q (drop-res G L S E op v r s t h w))
+
+      -- The actual restriction, over the path dropping *both* layers.
+      -- The right endpoint reads exactly one display slot of z.
+      pub restrict-square :
+          unfold assembled in
+          (z : W (shift J) T v b)
+          → let c = N.bank.F t b.0 in
+            let y = res (shift J) T v r s t h z in
+            let w = drop J K N D op v z in
+            let u = drop J K N D op r y in
+            let p = ap (drop G L S E op r) (drop-res J K N D op v r s t h z) in
+            let q = drop-res G L S E op v r s t h w in
+            PathP
+              (λ e. Value r l j hj c ((p ∙ q) e))
+              ((normalise r l j hj c u).0 (y.0.1 l))
+              ((restrict-value w).0 ((normalise v (J.comp s l) i hi b.0 w).0 (z.0.1 (J.comp s l))))
+      unfolding assembled restrict-value comp_iso subst_equiv
+      restrict-square z =
+          let c = N.bank.F t b.0 in
+          let y = res (shift J) T v r s t h z in
+          let w = drop J K N D op v z in
+          let u = drop J K N D op r y in
+          let p = ap (drop G L S E op r) (drop-res J K N D op v r s t h z) in
+          let q = drop-res G L S E op v r s t h w in
+          let P = Value v (J.comp s l) i hi b.0 in
+          let Q = Value r l j hj c in
+          let e = normalise v (J.comp s l) i hi b.0 in
+          let f = normalise r l j hj c in
+          to_path_p (λ a'. Q ((p ∙ q) a'))
+            (subst-∙ Q p q ((f u).0 (y.0.1 l))
+              ∙ ap (subst Q q) (
+                  from_path_p (λ a'. Q (p a'))
+                    (slot-square J K N D op v r s t h l b (λ u'. P (drop G L S E op v u'))
+                      (λ u'. Q (drop G L S E op r u')) e f z)))

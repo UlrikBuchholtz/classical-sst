@@ -1,0 +1,39 @@
+-- sst.Choice.Families — connectedness of representative families.
+-- For X : U put T = ∥ X ∥₂, X_t the component over t and
+-- F = Π t : T, X_t. Under ACtype, F is connected, uniformly in X; no family
+-- is selected. Each f : F covers X by the set T (no choice needed for that).
+
+from sst.Base.Connected use IsConnected, component_connected, component_paths
+from sst.Hyp use ACtype, IsSurj
+from std.Equiv use Fiber
+from std.Logic use ∥∥₁_map
+from std.Path use ap, fun_ext, ◌≡◌
+from std.SetTrunc use ∥∥₂_set, ∣◌∣₂, ∥◌∥₂
+
+-- Under ACtype a set-indexed product of connected types is connected: choice
+-- once for a point, and once more, in the path types, for mere paths.
+pub ACtype→Π_connected {ℓ ℓ'} :
+    ACtype {ℓ, ℓ'}
+    → (I : Type ℓ) → IsSet I
+    → (D : I → Type ℓ') → ((i : I) → IsConnected (D i))
+    → IsConnected ((i : I) → D i)
+ACtype→Π_connected h I sI D c = (h I sI D λ i. (c i).0,
+    λ f g. ∥∥₁_map (h I sI (λ i. f i ≡ g i) λ i. (c i).1 (f i) (g i)) fun_ext)
+
+mod _ {ℓ} (X : Type ℓ) where
+  -- The component of X over t.
+  abbrev pub Comp : ∥ X ∥₂ → Type ℓ
+  Comp t = Fiber ∣◌∣₂ t
+
+  -- Representative families: a point in every component.
+  abbrev pub Families : Type ℓ
+  Families = (t : ∥ X ∥₂) → Comp t
+
+  pub Families-connected : ACtype {ℓ, ℓ} → IsConnected Families
+  Families-connected h = ACtype→Π_connected h ∥ X ∥₂ ∥∥₂_set Comp component_connected
+
+  -- Each family covers X by its set of components: at x take t = ∣ x ∣₂;
+  -- in that component the chosen point and (x, refl) are merely equal.
+  pub family_cover : (f : Families) → IsSurj λ t. (f t).0
+  family_cover f x =
+      ∥∥₁_map (component_paths ∣ x ∣₂ (f ∣ x ∣₂) (x, λ i. ∣ x ∣₂)) λ p. (∣ x ∣₂, ap (λ u. u.0) p)

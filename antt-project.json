@@ -1,0 +1,10 @@
+{
+  "name": "sst",
+  "mounts": {
+    "std": "antt/lib"
+  },
+  "axioms": [
+    "Prim.Axiom.ac",
+    "sst.Classical.sc"
+  ]
+}

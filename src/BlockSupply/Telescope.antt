@@ -1,0 +1,170 @@
+-- sst.BlockSupply.Telescope — the block telescope of a labelled set d.
+-- Set B = ℕ·d, B₀ = B,
+-- B_{n+1} = B_n ⊕ B, stages C_n = Σ A : Lab X, ∥ B_n ≡ A ∥₁ with m(A) = A ⊕ B,
+-- the colimit S(d) : V, and the names L : S(d) → Lab X, L_n(A) = A ⊕ ℕ·B,
+-- glued by the shift e_A : A ⊕ ℕ·B ≃ (A ⊕ B) ⊕ ℕ·B. Also component membership
+-- for deletion and insertion, which needs a
+-- discrete carrier and, for insertion, surjective labels.
+
+from sst.Base.Finite use Discrete-prop, Finite, Finite→set, ◌↪◌
+from sst.Base.FiniteInduction use finite_choice, finite_dec_fib, finite_ind, finite_inj_nat
+from sst.Base.Sequential use SeqColim, SeqColim-rec, SeqDiagram
+from sst.BlockSupply.Complement use R, R-empty, R-split, delete-one, lab_of, rest, rest-inj, σ
+from sst.Hyp use IsSurj
+from sst.Lab.Paths use Lab, LabEquiv, car, car_set, lab, lab_path
+from sst.Lab.Sum use ν, ℕ·, ◌⊕◌
+from std.Equiv use Fiber, iso_to_equiv
+from std.HLevel use ×_discrete
+from std.Logic use inl, inr, ∥∥₁_elim, ∥∥₁_map, ∥∥₁_prop
+from std.Nat use suc, zero, ℕ, ℕ_discrete
+from std.Path use ap, path_j, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ── Membership after deleting finitely many names
+
+-- If N is merely equal to R(N, w) for every single name w, then so is every
+-- A merely equal to N, for every finite injective list of names.
+mod _ {ℓ} {X : Type ℓ} (N : Lab X) (single : (w : car N) → N ≡ R N λ (t : Unit {0}). w) where
+  abbrev DelAt : Type 0 → Type (ℓ + 1)
+  DelAt J = (A : Lab X) → ∥ N ≡ A ∥₁ → (a : J ↪ car A) → ∥ N ≡ R A a.0 ∥₁
+
+  pub delete-mem : (J : Type 0) → Finite J → DelAt J
+  delete-mem =
+      finite_ind DelAt (λ A q a. ∥∥₁_map q λ q'. q' ∙ lab_path A (R A a.0) (R-empty A a.0))
+        (λ J ih A q a. ∥∥₁_elim q ∥∥₁_prop λ q'.
+          ∥∥₁_map
+            (ih (R A λ t. a.0 (inl t))
+              ∣ path_j (λ A' q''. (w : car A') → N ≡ R A' λ (t : Unit {0}). w) single q'
+                (a.0 (inl (record {}))) ∣₁
+              (rest A a.0 a.1, rest-inj A a.0 a.1))
+            λ p.
+              p
+              ∙ sym (
+                  lab_path (R A a.0) (R (R A λ t. a.0 (inl t)) (rest A a.0 a.1))
+                    (R-split A a.0 a.1)))
+        λ J c c' i A q a. ∥∥₁_prop (c A q a) (c' A q a) i
+
+mod _ {ℓ} {X : Type ℓ} (d : Lab X) where
+  abbrev pub B : Lab X
+  B = ℕ· d
+
+  abbrev pub Bn : ℕ → Lab X
+  Bn zero = B
+  Bn (suc n) = Bn n ⊕ B
+
+  abbrev pub C : ℕ → Type (ℓ + 1)
+  C n = (A : Lab X) × ∥ Bn n ≡ A ∥₁
+
+  abbrev pub m : (n : ℕ) → C n → C (suc n)
+  m n A = (A.0 ⊕ B, ∥∥₁_map A.1 λ p. ap (λ Z. Z ⊕ B) p)
+
+  abbrev pub Tel : SeqDiagram {ℓ + 1}
+  Tel = record { obj = C; map = m }
+
+  -- S(d).
+  abbrev pub S : Type (ℓ + 1)
+  S = SeqColim Tel
+
+  -- ── The names and the shift e_A
+
+  abbrev pub Ln : Lab X → Lab X
+  Ln A = A ⊕ ℕ· B
+
+  mod _ (A : Lab X) where
+    unfoldable pub e-tail : ℕ → car B → car (Ln (A ⊕ B))
+    e-tail zero b = inl (inr b)
+    e-tail (suc k) b = inr (k, b)
+
+    unfoldable pub e-fun : car (Ln A) → car (Ln (A ⊕ B))
+    e-fun (inl u) = inl (inl u)
+    e-fun (inr p) = e-tail p.0 p.1
+
+    pub e-inv : car (Ln (A ⊕ B)) → car (Ln A)
+    e-inv (inl (inl u)) = inl u
+    e-inv (inl (inr b)) = inr (zero, b)
+    e-inv (inr p) = inr (suc p.0, p.1)
+
+    pub e-tail-inv : (k : ℕ) (b : car B) → e-inv (e-tail k b) ≡ inr (k, b)
+    unfolding e-tail e-inv
+    e-tail-inv zero b = refl
+    e-tail-inv (suc k) b = refl
+
+    pub e-linv : (w : car (Ln A)) → e-inv (e-fun w) ≡ w
+    unfolding e-fun e-inv
+    e-linv (inl u) = refl
+    e-linv (inr p) = e-tail-inv p.0 p.1
+
+    pub e-rinv : (w : car (Ln (A ⊕ B))) → e-fun (e-inv w) ≡ w
+    unfolding e-fun e-inv e-tail
+    e-rinv (inl (inl u)) = refl
+    e-rinv (inl (inr b)) = refl
+    e-rinv (inr p) = refl
+
+    pub e-tail-lab : (k : ℕ) (b : car B) → lab (Ln (A ⊕ B)) (e-tail k b) ≡ lab B b
+    unfolding e-tail
+    e-tail-lab zero b = refl
+    e-tail-lab (suc k) b = refl
+
+    unfoldable pub e-lab : (w : car (Ln A)) → lab (Ln (A ⊕ B)) (e-fun w) ≡ lab (Ln A) w
+    unfolding e-fun
+    e-lab (inl u) = refl
+    e-lab (inr p) = e-tail-lab p.0 p.1
+
+    -- Every clause keeps its label by reflexivity.
+    unfoldable pub shiftE : LabEquiv (Ln A) (Ln (A ⊕ B))
+    shiftE = (iso_to_equiv record { fun = e-fun; inv = e-inv; rinv = e-rinv; linv = e-linv }, e-lab)
+
+  -- L : S(d) → Lab X, with cocone paths λ_A = lab_path e_A.
+  unfoldable pub L : S → Lab X
+  L = SeqColim-rec (λ n A. Ln A.0, λ n A. lab_path (Ln A.0) (Ln (A.0 ⊕ B)) (shiftE A.0))
+
+  -- ── The stages are components of B
+
+  pub Bn-B : (n : ℕ) → Bn n ≡ B
+  Bn-B zero = refl
+  Bn-B (suc n) = ap (λ Z. Z ⊕ B) (Bn-B n) ∙ ν d
+
+  pub mem-B : (n : ℕ) (A : C n) → ∥ B ≡ A.0 ∥₁
+  mem-B n A = ∥∥₁_map A.1 λ p. sym (Bn-B n) ∙ p
+
+  mod _ (dD : Discrete (car d)) where
+    pub B-discrete : Discrete (car B)
+    B-discrete = ×_discrete ℕ_discrete dD
+
+    pub C-discrete : (n : ℕ) (A : C n) → Discrete (car A.0)
+    C-discrete n A =
+        ∥∥₁_elim (mem-B n A) (Discrete-prop (car_set A.0))
+          λ q. subst (λ Z. Discrete (car Z)) q B-discrete
+
+    pub single : (w : car B) → B ≡ R B λ (t : Unit {0}). w
+    single w = lab_path B (R B λ (t : Unit {0}). w) (delete-one d dD w.0 w.1)
+
+    -- Deletion stays in the component.
+    pub del-mem :
+        {J : Type 0} → Finite J → (n : ℕ) (A : C n) (a : J ↪ car A.0) → ∥ Bn n ≡ R A.0 a.0 ∥₁
+    del-mem {J = J} fJ n A a = ∥∥₁_map (delete-mem B single J fJ A.0 (mem-B n A) a) λ p. Bn-B n ∙ p
+
+    -- Insertion stays in the component: lift the labels through d, place the
+    -- lifts at distinct indices, and delete them again.
+    mod _ (surj : IsSurj (lab d)) {J : Type 0} (fJ : Finite J) (y : J → X) where
+      abbrev Jy : Lab X
+      Jy = lab_of (Finite→set fJ) y
+
+      lifted : (J ↪ ℕ) → ((j : J) → Fiber (lab d) (y j)) → J ↪ car B
+      lifted idx lf = (λ j. (idx.0 j, (lf j).0), λ j j' p. idx.1 j j' (ap (λ w. w.0) p))
+
+      B-ins' : (idx : J ↪ ℕ) (lf : (j : J) → Fiber (lab d) (y j)) → ∥ B ≡ B ⊕ Jy ∥₁
+      unfolding lifted
+      B-ins' idx lf = ∥∥₁_map (delete-mem B single J fJ B ∣ refl ∣₁ (lifted idx lf)) λ q. sym (
+          ap (λ Z. Z ⊕ Jy) q
+          ∙ lab_path (R B (lifted idx lf).0 ⊕ Jy) B (
+              σ B (Finite→set fJ) y (lifted idx lf) (λ j. (lf j).1)
+                (finite_dec_fib B-discrete J fJ (lifted idx lf))))
+
+      B-ins : ∥ B ≡ B ⊕ Jy ∥₁
+      B-ins =
+          ∥∥₁_elim (finite_choice J fJ (λ j. Fiber (lab d) (y j)) λ j. surj (y j)) ∥∥₁_prop
+            λ lf. ∥∥₁_elim (finite_inj_nat J fJ) ∥∥₁_prop λ idx. B-ins' idx lf
+
+      pub ins-mem : (n : ℕ) (A : C n) → ∥ Bn n ≡ A.0 ⊕ Jy ∥₁
+      ins-mem n A =
+          ∥∥₁_elim (mem-B n A) ∥∥₁_prop λ q. ∥∥₁_map B-ins λ r. Bn-B n ∙ r ∙ ap (λ Z. Z ⊕ Jy) q

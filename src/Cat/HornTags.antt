@@ -1,0 +1,159 @@
+-- Tags for the inner horn opposite vertex 1. At dimension d+1 on
+-- [m+2], retain the tail (no 0) and the tags containing both 0 and 1.
+-- The remaining tags index the retained non-tail slots one level up.
+
+from sst.Cat.Segal use d₀, ε₀₁, ν₀
+from sst.Cat.Simplices use G, lawc, 𝔾c
+from sst.Cat.Splits use cons0, dz, restrict-tag, restrict-vertex, tag-diag
+from sst.Comparison.Equivs use ×_equiv
+from sst.Placement.Iteration use run
+from sst.Placement.Supply use Operation
+from sst.Tags.Columns use Tag, edge02, face023, id, ◌∘◌
+from sst.Tags.Finite use tag-path
+from sst.Tags.Sections use sections
+from std.Equiv use IsEquiv, comp_equiv, comp_iso, id_equiv, iso_to_equiv, ◌≃◌
+from std.Nat use suc, zero, ℕ
+from std.Path use refl, subst, ◌≡◌
+
+abbrev Both : ℕ → ℕ → Type 0
+Both zero m = Unit {0}
+Both (suc d) m = Tag d m
+
+abbrev keep : (d m : ℕ) → Both d m → Tag (suc d) (suc (suc m))
+keep zero m i = ε₀₁ m
+keep (suc d) m i = cons0 (cons0 i)
+
+abbrev omit : (d m : ℕ) → Tag d m → Tag (suc d) (suc (suc m))
+omit d m i = cons0 (dz m ∘ i)
+
+-- Choose the literal projection for the distinguished facet so it
+-- computes on all test fields at low dimensions.
+abbrev pub δ₁ : (d : ℕ) → Tag (suc d) (suc (suc d))
+δ₁ d = record { bits = λ v. (v.0, v.1.1); tests = λ R x h. (h.0, h.1.1, h.2.2) }
+
+split {ℓ} : (d m : ℕ) (P : Tag (suc d) (suc (suc m)) → Type ℓ)
+    → IsEquiv
+        {B = (((i : Both d m) → P (keep d m i)) × ((j : Tag (suc d) (suc m)) → P (dz (suc m) ∘ j)))
+          × ((i : Tag d m) → P (omit d m i))}
+        λ (f : (t : Tag (suc d) (suc (suc m))) → P t). ((λ (i : Both d m). f (keep d m i),
+            λ (j : Tag (suc d) (suc m)). f (dz (suc m) ∘ j)),
+          λ (i : Tag d m). f (omit d m i))
+unfolding comp_iso ×_equiv
+split zero m P =
+    subst
+      (λ e.
+        IsEquiv
+          {B = ((Unit {0} → P e) × ((j : Tag 1 (suc m)) → P (dz (suc m) ∘ j)))
+            × ((i : Tag zero m) → P (omit zero m i))}
+          λ (f : (t : Tag 1 (suc (suc m))) → P t).
+            ((λ i. f e, λ j. f (dz (suc m) ∘ j)), λ i. f (omit zero m i)))
+      (tag-path (cons0 (ν₀ m)) (ε₀₁ m) refl)
+      (comp_equiv (iso_to_equiv (restrict-tag zero (suc m) P)) (
+        comp_equiv
+          (×_equiv (iso_to_equiv (restrict-vertex m λ w. P (cons0 w)))
+            (id_equiv ((j : Tag 1 (suc m)) → P (dz (suc m) ∘ j))))
+          (iso_to_equiv record {
+            fun = λ u. ((λ i. u.0.0, u.1), u.0.1);
+            inv = λ u. ((u.0.0 tt, u.1), u.0.1);
+            linv = λ u. refl;
+            rinv = λ u. refl;
+          }))).1
+split (suc d) m P =
+    (comp_equiv (iso_to_equiv (restrict-tag (suc d) (suc m) P)) (
+      comp_equiv
+        (×_equiv (iso_to_equiv (restrict-tag d m λ w. P (cons0 w)))
+          (id_equiv ((j : Tag (suc (suc d)) (suc m)) → P (dz (suc m) ∘ j))))
+        (iso_to_equiv record {
+          fun = λ u. ((u.0.0, u.1), u.0.1);
+          inv = λ u. ((u.0.0, u.1), u.0.1);
+          linv = λ u. refl;
+          rinv = λ u. refl;
+        }))).1
+
+diag {ℓ} : (d : ℕ) (P : Tag d d → Type ℓ) → ((t : Tag d d) → P t) ≃ P id
+diag d P =
+    comp_equiv
+      (iso_to_equiv (
+        sections {I = Unit {0}}
+          record { fun = λ i. id; inv = λ t. tt; linv = λ i. refl; rinv = tag-diag d } P))
+      (iso_to_equiv record { fun = λ f. f tt; inv = λ p i. p; linv = λ f. refl; rinv = λ p. refl })
+
+-- A second pair of indices, d and m, allows the grading to be shifted
+-- by conversion. In the run we use d = 0, m = the residual row index.
+abbrev pub K : ℕ → ℕ → ℕ → Type 0
+K zero d m = Both d m
+K (suc n) d m = K n (suc d) (suc m)
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  abbrev pub T : ℕ → ℕ → ℕ → Type 0
+  T n = (G op (𝔾c op) (lawc op) n).T
+
+  abbrev pub C : (n : ℕ) {a b c : ℕ} → T n b c → T n a b → T n a c
+  C n = (G op (𝔾c op) (lawc op) n).comp
+
+  abbrev pub key : (n d m : ℕ) → K n d m → T n d (suc m)
+  unfolding run
+  key zero d m = keep d m
+  key (suc n) d m = key n (suc d) (suc m)
+
+  abbrev pub gap : (n d m : ℕ) → K n (suc d) m → T n d (suc m)
+  unfolding run
+  gap zero d m = omit d m
+  gap (suc n) d m = gap n (suc d) (suc m)
+
+  abbrev pub d₁ : (n d : ℕ) → T n d (suc d)
+  unfolding run
+  d₁ zero d = δ₁ d
+  d₁ (suc n) d = d₁ n (suc d)
+
+  pub low-facets : unfold run in (d₁ zero zero ≡ edge02) × (d₁ 1 zero ≡ face023)
+  unfolding run
+  low-facets = (refl, refl)
+
+  pub partition {κ} : (n d m : ℕ) (P : T n d (suc m) → Type κ)
+      → IsEquiv
+          {B = (((i : K n d m) → P (key n d m i)) × ((j : T n d m) → P (C n (d₀ op n m) j)))
+            × ((i : K n (suc d) m) → P (gap n d m i))}
+          λ (f : (t : T n d (suc m)) → P t). ((λ (i : K n d m). f (key n d m i),
+              λ (j : T n d m). f (C n (d₀ op n m) j)),
+            λ (i : K n (suc d) m). f (gap n d m i))
+  unfolding run d₀
+  partition zero d m P = split d m P
+  partition (suc n) d m P = partition n (suc d) (suc m) P
+
+  pub facets {κ} : (n d : ℕ) (P : T n d (suc d) → Type κ)
+      → IsEquiv {B = (((i : K n d d) → P (key n d d i)) × P (d₀ op n d)) × P (d₁ n d)}
+          λ (f : (t : T n d (suc d)) → P t).
+            ((λ (i : K n d d). f (key n d d i), f (d₀ op n d)), f (d₁ n d))
+  unfolding run d₀ comp_iso ×_equiv diag
+  facets zero d P =
+      subst
+        (λ t.
+          IsEquiv {B = (((i : Both d d) → P (keep d d i)) × P (dz (suc d))) × P t}
+            λ (f : (s : Tag (suc d) (suc (suc d))) → P s).
+              ((λ i. f (keep d d i), f (dz (suc d))), f t))
+        (tag-path (omit d d id) (δ₁ d) refl)
+        (comp_equiv (_, split d d P)
+          (×_equiv
+            (×_equiv (id_equiv ((i : Both d d) → P (keep d d i)))
+              (diag (suc d) λ j. P (dz (suc d) ∘ j)))
+            (diag d λ i. P (omit d d i)))).1
+  facets (suc n) d P = facets n (suc d) P
+
+  pub hit : (n d m : ℕ) (i : K n (suc d) m) → C n (key n (suc d) m i) (d₁ n d) ≡ gap n d m i
+  unfolding run
+  hit zero d m i = tag-path _ _ refl
+  hit (suc n) d m i = hit n (suc d) (suc m) i
+
+  pub in-tail : (n d m : ℕ) (i : K n (suc d) m)
+      → (j : T n d m) × (C n (key n (suc d) m i) (d₀ op n d) ≡ C n (d₀ op n m) j)
+  unfolding run d₀
+  in-tail zero d m i = (cons0 i, refl)
+  in-tail (suc n) d m i = in-tail n (suc d) (suc m) i
+
+  pub in-key : (n d m : ℕ) (i : K n (suc d) m) (j : K n d d)
+      → (k : K n d m) × (C n (key n (suc d) m i) (key n d d j) ≡ key n d m k)
+  unfolding run
+  in-key zero zero m i j = (tt, tag-path _ _ refl)
+  in-key zero (suc d) m i j = (i ∘ j, tag-path _ _ refl)
+  in-key (suc n) d m i j = in-key n (suc d) (suc m) i j

@@ -1,0 +1,62 @@
+-- sst.Cat.ColumnsHorns — transport the inner horn test across the
+-- comparison of banks. The displayed test uses only the base slots;
+-- the following empty display product is restored at the top family.
+
+from sst.Cat.Columns use D, bank, base, compare, family, g, slots, universe-sst
+from sst.Cat.DisplayElements use actual, point
+from sst.Cat.HornRows use Horn, I₁, Unique
+from sst.Cat.HornTags use K, d₁, facets, key
+from sst.Cat.Segal use d₀
+from sst.Placement.Iteration use run
+from sst.Placement.Step use advance, assembled
+from sst.Placement.Supply use Operation
+from std.Equiv use IsEquiv, equiv_to_iso, ◌≃◌
+from std.Nat use suc, ℕ
+from std.Path use subst, sym
+
+-- The labels of the fixed facets and the single missing one travel
+-- together with the proof that their evaluation splits all sections.
+pub record Partition {ℓ} (I T : Type 0) : Type (ℓ + 1) where
+  pub both : I → T
+  pub tail : T
+  pub gap : T
+  pub cover : (P : T → Type ℓ)
+      → IsEquiv {B = (((i : I) → P (both i)) × P tail) × P gap}
+          λ (f : (t : T) → P t). ((λ i. f (both i), f tail), f gap)
+
+abbrev pub cut {ℓ} : {I T : Type 0} (p : Partition {ℓ} I T) (P : T → Type ℓ)
+    → ((t : T) → P t) ≃ ((((i : I) → P (p.both i)) × P p.tail) × P p.gap)
+cut p P = (λ f. ((λ i. f (p.both i), f p.tail), f p.gap), p.cover P)
+
+mod _ {ℓ} (op : Operation {ℓ}) (n : ℕ) where
+  abbrev pub labels : (i : 𝕀) → Partition {ℓ} (K n 0 0) ((g op n i).T 0 1)
+  labels i =
+      coe 1 i (j. Partition {ℓ} (K n 0 0) ((g op n j).T 0 1))
+        record { both = key op n 0 0; tail = d₀ op n 0; gap = d₁ op n 0; cover = facets op n 0 }
+
+  mod _ (X : (D op (suc (suc n))).H) where
+    abbrev pub Cell :
+        (i : 𝕀) → (unfold run in (bank op n X.0.0.0.0 i).L 1) → (g op n i).T 0 1 → Type ℓ
+    unfolding run
+    Cell i x t = family op n X.0.0 i ((bank op n X.0.0.0.0 i).F t x)
+
+    abbrev pub Test : 𝕀 → Type ℓ
+    unfolding run advance assembled compare g
+    Test i =
+        (x : (bank op n X.0.0.0.0 i).L 1)
+        → Unique (cut (labels i) (Cell i x))
+            λ f. family op (suc n) X i ((equiv_to_iso (slots op n X.0.0 0 i)).inv (x, f))
+
+    pub transfer : Test 0 → Horn op n (base op (suc (suc n)) X)
+    unfolding run advance assembled compare g
+    transfer h = coe 0 1 (i. Test i) h
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  abbrev pub DisplayHorns : Type (ℓ + 1)
+  DisplayHorns = (n : ℕ) → Test op n (point op (suc (suc n))) 0
+
+  pub to-columns : DisplayHorns → I₁ op (universe-sst op)
+  unfolding run universe-sst
+  to-columns h n =
+      subst (λ X. Horn op n (base op (suc (suc n)) X)) (sym (actual op (suc (suc n))))
+        (transfer op n (point op (suc (suc n))) (h n))

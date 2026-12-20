@@ -1,0 +1,339 @@
+-- sst.Comparison.Coherence — path algebra for the centre comparison at
+-- grade one (Comparison.Centre): naturality of homotopies, cancellation,
+-- the triangle law, the slot paths of Placement.Step.ρ⁺-slot at a literal
+-- move, and the per-slot form of the certificate. All lemmas are stated at
+-- variables, and the reflexive cases are reached by path induction. None
+-- uses an axiom.
+
+from sst.Placement.Paths use ap-∙, subst₃-path
+from std.HLevel use prop→set
+from std.Path use
+    PathP, ap, from_path_p, path_j, path_j', path_j_refl, refl, refl_∙, subst, subst-∙, subst_refl,
+    subst⁻¹, sym, sym_refl, sym_∙, to_path_p, to_path_p-from_path_p, ∙_assoc, ∙_refl, ∙_sym, ◌∙◌,
+    ◌≡◌
+
+-- Two 2-paths side by side.
+pub cong₂∙ {ℓ} :
+    {A : Type ℓ} {a b c : A} {p p' : a ≡ b} {q q' : b ≡ c} → p ≡ p' → q ≡ q' → p ∙ q ≡ p' ∙ q'
+cong₂∙ h k = λ i. h i ∙ k i
+
+-- Naturality of a homotopy.
+pub hnat {ℓ ℓ'} :
+    {A : Type ℓ} {B : Type ℓ'} (f g : A → B) (H : (x : A) → f x ≡ g x) {x y : A} (p : x ≡ y)
+    → ap f p ∙ H y ≡ H x ∙ ap g p
+hnat f g H {x} p = path_j (λ y p. ap f p ∙ H y ≡ H x ∙ ap g p) (refl_∙ (H x) ∙ sym (∙_refl (H x))) p
+
+pub ∙-sym-r {ℓ} : {A : Type ℓ} {a b c : A} (p : a ≡ b) (r : b ≡ c) → (p ∙ r) ∙ sym r ≡ p
+∙-sym-r p r = ∙_assoc p r (sym r) ∙ (ap (λ w. p ∙ w) (∙_sym r) ∙ ∙_refl p)
+
+pub ∙-lcancel {ℓ} : {A : Type ℓ} {a b c : A} (p : a ≡ b) (q : b ≡ c) → sym p ∙ (p ∙ q) ≡ q
+∙-lcancel p q = sym (∙_assoc (sym p) p q) ∙ (ap (λ w. w ∙ q) (sym_∙ p) ∙ refl_∙ q)
+
+pub ∙-lcancel' {ℓ} : {A : Type ℓ} {a b c : A} (p : b ≡ a) (q : b ≡ c) → p ∙ (sym p ∙ q) ≡ q
+∙-lcancel' p q = sym (∙_assoc p (sym p) q) ∙ (ap (λ w. w ∙ q) (∙_sym p) ∙ refl_∙ q)
+
+pub ∙-rcancel {ℓ} : {A : Type ℓ} {a b c : A} {p q : a ≡ b} (r : b ≡ c) → p ∙ r ≡ q ∙ r → p ≡ q
+∙-rcancel {p = p} {q = q} r h = sym (∙-sym-r p r) ∙ (ap (λ w. w ∙ sym r) h ∙ ∙-sym-r q r)
+
+pub ap-sym-∙ {ℓ ℓ'} :
+    {A : Type ℓ} {B : Type ℓ'} (f : A → B) {x y : A} (h : x ≡ y) → ap f (sym h) ∙ ap f h ≡ refl
+ap-sym-∙ f h = sym (ap-∙ f (sym h) h) ∙ ap (ap f) (sym_∙ h)
+
+pub sym-∙-sym {ℓ} : {A : Type ℓ} {a b c : A} (p : a ≡ b) (q : c ≡ b) → sym (p ∙ sym q) ≡ q ∙ sym p
+sym-∙-sym {a = a} p q =
+    path_j' (λ c q. sym (p ∙ sym q) ≡ q ∙ sym p)
+      (path_j (λ b p. sym (p ∙ sym refl) ≡ refl ∙ sym p) (ap sym Z ∙ (sym_refl ∙ sym Z)) p) q
+  where
+    Z : refl ∙ sym refl ≡ refl {a = a}
+    Z = ap (λ w. refl ∙ w) sym_refl ∙ refl_∙ refl
+
+pub refl_∙-refl {ℓ} : {A : Type ℓ} {a : A} → refl_∙ (refl {a = a}) ≡ ∙_refl refl
+unfolding refl_∙
+refl_∙-refl {a = a} = path_j_refl (λ b p. refl ∙ p ≡ p) (∙_refl (refl {a = a}))
+
+pub assoc-refl {ℓ} : {A : Type ℓ} {a b c : A} (P : a ≡ b) (q : b ≡ c)
+    → ∙_assoc P q refl ≡ ∙_refl (P ∙ q) ∙ ap (λ s. P ∙ s) (sym (∙_refl q))
+unfolding ∙_assoc
+assoc-refl P q =
+    path_j_refl (λ d r. (P ∙ q) ∙ r ≡ P ∙ (q ∙ r))
+      (∙_refl (P ∙ q) ∙ ap (λ s. P ∙ s) (sym (∙_refl q)))
+
+-- The triangle law of the groupoid laws.
+pub triangle {ℓ} : {A : Type ℓ} {a b c : A} (P : a ≡ b) (R : b ≡ c)
+    → ∙_assoc P refl R ∙ ap (λ w. P ∙ w) (refl_∙ R) ≡ ap (λ w. w ∙ R) (∙_refl P)
+triangle {b = b} P R =
+    path_j (λ c R. ∙_assoc P refl R ∙ ap (λ w. P ∙ w) (refl_∙ R) ≡ ap (λ w. w ∙ R) (∙_refl P)) base
+      R
+  where
+    base : ∙_assoc P refl refl ∙ ap (λ w. P ∙ w) (refl_∙ refl) ≡ ap (λ w. w ∙ refl) (∙_refl P)
+    base =
+        cong₂∙ (assoc-refl P refl) (ap (ap λ w. P ∙ w) refl_∙-refl)
+        ∙ (∙_assoc (∙_refl (P ∙ refl)) (ap (λ s. P ∙ s) (sym (∙_refl refl)))
+              (ap (λ w. P ∙ w) (∙_refl refl))
+            ∙ (ap (λ w. ∙_refl (P ∙ refl) ∙ w) (ap-sym-∙ (λ s. P ∙ s) (∙_refl refl))
+                ∙ (∙_refl (∙_refl (P ∙ refl))
+                    ∙ sym
+                        (∙-rcancel (∙_refl P) (hnat (λ w. w ∙ refl) (λ w. w) ∙_refl (∙_refl P))))))
+
+-- The certificate of Vertex.literal at a point.
+abbrev pub lit-cert {ℓ} : {A : Type ℓ} (y : A) → refl {a = y} ∙ refl ≡ refl ∙ (refl ∙ refl)
+lit-cert y = refl_∙ refl ∙ sym (ap (λ w. refl ∙ w) (refl_∙ refl) ∙ ∙_refl refl)
+
+pub lit-cert-sym {ℓ} : {A : Type ℓ} (y : A) → sym (lit-cert y) ≡ refl_∙ (refl ∙ refl)
+lit-cert-sym y =
+    sym-∙-sym (refl_∙ refl) (ap (λ w. refl ∙ w) (refl_∙ refl) ∙ ∙_refl refl)
+    ∙ (ap (λ w. (ap (λ w'. refl ∙ w') (refl_∙ refl) ∙ w) ∙ sym (refl_∙ refl)) (sym refl_∙-refl)
+        ∙ (∙-sym-r (ap (λ w. refl ∙ w) (refl_∙ refl)) (refl_∙ refl)
+            ∙ ∙-rcancel (refl_∙ refl)
+                (hnat (λ w. refl ∙ w) (λ w. w) (λ w. refl_∙ w) (refl_∙ (refl {a = y})))))
+
+-- The slots of ρ⁺ at a literal move, over a family E on Y and a point y.
+-- lc is the certificate of the old move at y, and lcp what is used of it.
+mod _ {ℓ ℓ'} {Y : Type ℓ} (E : Y → Type ℓ') {y : Y}
+    (lc : refl {a = y} ∙ refl ≡ refl ∙ (refl ∙ refl)) (lcp : sym lc ≡ refl_∙ (refl ∙ refl)) where
+  abbrev pub g : E y → E y
+  g v = subst E (refl {a = y}) v
+
+  abbrev pub N : (v : E y) → v ≡ g v
+  N v = sym (subst_refl E v)
+
+  pub from_path_p-const : {a b : E y} (p : a ≡ b) → from_path_p (λ _. E y) p ≡ subst_refl E a ∙ p
+  unfolding from_path_p subst_refl
+  from_path_p-const {a = a} p =
+      path_j (λ b p. from_path_p (λ _. E y) p ≡ subst_refl E a ∙ p) (sym (∙_refl _)) p
+
+  -- A path over the constant line is the composite with N.
+  pub tpp-N : {a b : E y} (σ : g a ≡ b) → to_path_p (λ _. E y) σ ≡ N a ∙ σ
+  tpp-N {a = a} σ =
+      ap (to_path_p λ _. E y) (sym (∙-lcancel' (subst_refl E a) σ))
+      ∙ (ap (to_path_p λ _. E y) (sym (from_path_p-const (N a ∙ σ)))
+          ∙ to_path_p-from_path_p (λ _. E y) (N a ∙ σ))
+
+  mod _ {w₀ : Y} (y₀ : E w₀) where
+    abbrev pub Ψ : w₀ ≡ y → E y
+    Ψ T = subst E T y₀
+
+    abbrev pub G : w₀ ≡ y → E y
+    G T = g (Ψ T)
+
+    -- The two transport-concatenation steps of subst₃-path.
+    abbrev pub Σ₃ : (T : w₀ ≡ y) → subst E (T ∙ (refl ∙ refl)) y₀ ≡ g (G T)
+    Σ₃ T = subst-∙ E T (refl ∙ refl) y₀ ∙ subst-∙ E refl refl (Ψ T)
+
+    -- ρ⁺-slot at the literal move: hh is ap-∙ of α at the pin and the
+    -- composition path of the names.
+    abbrev pub slot : (P Q : w₀ ≡ y) → Q ≡ P ∙ refl → g (G Q) ≡ g (G P)
+    slot P Q hh =
+        subst₃-path E Q refl refl P refl refl
+          (ap (λ w. w ∙ (refl ∙ refl)) hh
+            ∙ (∙_assoc P refl (refl ∙ refl) ∙ ap (λ w. P ∙ w) (sym lc)))
+          y₀
+
+    pub Klemma : (P : w₀ ≡ y)
+        → ∙_assoc P refl (refl ∙ refl) ∙ ap (λ w. P ∙ w) (sym lc)
+          ≡ ap (λ w. w ∙ (refl ∙ refl)) (∙_refl P)
+    Klemma P = cong₂∙ refl (ap (ap λ w. P ∙ w) lcp) ∙ triangle P (refl ∙ refl)
+
+    pub Zlemma : (P : w₀ ≡ y) → slot P (P ∙ refl) refl ≡ ap (λ T. g (G T)) (∙_refl P)
+    unfolding subst₃-path
+    Zlemma P =
+        ap (λ h. sym (Σ₃ (P ∙ refl)) ∙ (ap Ψ h ∙ Σ₃ P))
+          (refl_∙ (∙_assoc P refl (refl ∙ refl) ∙ ap (λ w. P ∙ w) (sym lc)) ∙ Klemma P)
+        ∙ (ap (λ w. sym (Σ₃ (P ∙ refl)) ∙ w)
+              (hnat (λ T. Ψ (T ∙ (refl ∙ refl))) (λ T. g (G T)) Σ₃ (∙_refl P))
+            ∙ ∙-lcancel (Σ₃ (P ∙ refl)) (ap (λ T. g (G T)) (∙_refl P)))
+
+    pub slot-θ :
+        (P Q : w₀ ≡ y) (hh : Q ≡ P ∙ refl) → slot P Q hh ≡ ap (λ T. g (G T)) (hh ∙ ∙_refl P)
+    slot-θ P Q hh =
+        path_j' (λ Q hh. slot P Q hh ≡ ap (λ T. g (G T)) (hh ∙ ∙_refl P))
+          (Zlemma P ∙ ap (ap λ T. g (G T)) (sym (refl_∙ (∙_refl P)))) hh
+
+    -- ρ⁺ at the slot, as a path in E y.
+    pub tpp-slot : (P Q : w₀ ≡ y) (hh : Q ≡ P ∙ refl)
+        → to_path_p (λ _. E y) (slot P Q hh) ≡ ap G (hh ∙ ∙_refl P) ∙ N (G P)
+    tpp-slot P Q hh =
+        tpp-N (slot P Q hh)
+        ∙ (ap (λ w. N (G Q) ∙ w) (slot-θ P Q hh) ∙ sym (hnat (λ v. v) g N (ap G (hh ∙ ∙_refl P))))
+
+    -- The shape of the certificate once each ρ⁺ is ap G θ ∙ N.
+    pub perk-shape :
+        (P Q₃ : w₀ ≡ y) (θ₃ : Q₃ ≡ P) (Q₂ : w₀ ≡ y) (θ₂ : Q₂ ≡ Q₃) (Q₁ : w₀ ≡ y) (S : Q₁ ≡ Q₂)
+        → (ap G (S ∙ (θ₂ ∙ θ₃)) ∙ N (G P)) ∙ ap g (N (G P))
+          ≡ ap G S ∙ ((ap G θ₂ ∙ N (G Q₃)) ∙ ap g (ap G θ₃ ∙ N (G P)))
+    perk-shape P Q₃ θ₃ =
+        path_j'
+          (λ Q₃ θ₃.
+            (Q₂ : w₀ ≡ y) (θ₂ : Q₂ ≡ Q₃) (Q₁ : w₀ ≡ y) (S : Q₁ ≡ Q₂)
+            → (ap G (S ∙ (θ₂ ∙ θ₃)) ∙ N (G P)) ∙ ap g (N (G P))
+              ≡ ap G S ∙ ((ap G θ₂ ∙ N (G Q₃)) ∙ ap g (ap G θ₃ ∙ N (G P))))
+          (λ Q₂ θ₂.
+            path_j'
+              (λ Q₂ θ₂.
+                (Q₁ : w₀ ≡ y) (S : Q₁ ≡ Q₂)
+                → (ap G (S ∙ (θ₂ ∙ refl)) ∙ N (G P)) ∙ ap g (N (G P))
+                  ≡ ap G S ∙ ((ap G θ₂ ∙ N (G P)) ∙ ap g (ap G refl ∙ N (G P))))
+              (λ Q₁ S.
+                path_j'
+                  (λ Q₁ S.
+                    (ap G (S ∙ (refl ∙ refl)) ∙ N (G P)) ∙ ap g (N (G P))
+                    ≡ ap G S ∙ ((ap G refl ∙ N (G P)) ∙ ap g (ap G refl ∙ N (G P))))
+                  base S)
+              θ₂)
+          θ₃
+      where
+        base :
+            (ap G (refl ∙ (refl ∙ refl)) ∙ N (G P)) ∙ ap g (N (G P))
+            ≡ refl ∙ ((refl ∙ N (G P)) ∙ ap g (refl ∙ N (G P)))
+        base =
+            cong₂∙ (cong₂∙ (ap (ap G) (refl_∙ (refl ∙ refl) ∙ refl_∙ refl)) refl) refl
+            ∙ sym (refl_∙ _ ∙ cong₂∙ refl (ap (ap g) (refl_∙ (N (G P)))))
+
+    -- The certificate at one slot of a grade-one move:
+    -- ρ⁺ at s l, then the table, equals the composition path, then ρ⁺ at l,
+    -- then ρ⁺ at s moved by the restriction.
+    pub perk :
+        (P Q₁ Q₂ Q₃ : w₀ ≡ y) (h₁ : Q₁ ≡ P ∙ refl) (h₂ : Q₂ ≡ Q₃ ∙ refl) (h₃ : Q₃ ≡ P ∙ refl)
+        (S : Q₁ ≡ Q₂)
+        → h₁ ∙ ∙_refl P ≡ S ∙ ((h₂ ∙ ∙_refl Q₃) ∙ (h₃ ∙ ∙_refl P))
+        → to_path_p (λ _. E y) (slot P Q₁ h₁) ∙ ap g (N (G P))
+          ≡ ap G S
+            ∙ (to_path_p (λ _. E y) (slot Q₃ Q₂ h₂) ∙ ap g (to_path_p (λ _. E y) (slot P Q₃ h₃)))
+    perk P Q₁ Q₂ Q₃ h₁ h₂ h₃ S coh =
+        cong₂∙ (tpp-slot P Q₁ h₁ ∙ cong₂∙ (ap (ap G) coh) refl) refl
+        ∙ (perk-shape P Q₃ (h₃ ∙ ∙_refl P) Q₂ (h₂ ∙ ∙_refl Q₃) Q₁ S
+            ∙ sym (cong₂∙ refl (cong₂∙ (tpp-slot Q₃ Q₂ h₂) (ap (ap g) (tpp-slot P Q₃ h₃)))))
+
+pub ∙-sym-l {ℓ} : {A : Type ℓ} {a b c : A} (p : a ≡ b) (r : c ≡ b) → (p ∙ sym r) ∙ r ≡ p
+∙-sym-l p r = ∙_assoc p (sym r) r ∙ (ap (λ w. p ∙ w) (sym_∙ r) ∙ ∙_refl p)
+
+-- ap-∙ at a reflexive second path, followed by the unit law.
+pub ap-∙-refl {ℓ ℓ'} : {A : Type ℓ} {B : Type ℓ'} (f : A → B) {x y : A} (p : x ≡ y)
+    → ap-∙ f p refl ∙ ∙_refl (ap f p) ≡ ap (ap f) (∙_refl p)
+unfolding ap-∙
+ap-∙-refl f p =
+    cong₂∙
+      (path_j_refl (λ z q. ap f (p ∙ q) ≡ ap f p ∙ ap f q)
+        (ap (ap f) (∙_refl p) ∙ sym (∙_refl (ap f p))))
+      refl
+    ∙ ∙-sym-l (ap (ap f) (∙_refl p)) (∙_refl (ap f p))
+
+-- The coherence of the composition square of the new names, under a map
+-- α that sees only first components, over a Σ-type of a proposition-valued
+-- family that is a set (the names of Vertex.start_system).
+mod _ {ℓ ℓ' ℓ''} {U : Type ℓ} (B : U → Type ℓ') (Bp : (x : U) → IsProp (B x))
+    (sA : IsSet ((x : U) × B x)) {Y : Type ℓ''} (α' : U → Y) (x₀ : U) where
+  abbrev pub αΣ : (x : U) × B x → Y
+  αΣ n = α' n.0
+
+  pub scoh :
+      (a' : (x : U) × B x) (g₀ g₁ g₂ g₃ : B x₀) (e : a' ≡ (x₀, g₀)) (γ₁ : g₀ ≡ g₁) (γ₂ : g₀ ≡ g₂)
+      (γ₃ : g₂ ≡ g₃) (γ₄ : g₁ ≡ g₃)
+      (σ : PathP
+        (λ j. a' ≡ (x₀, γ₄ j))
+        (e ∙ λ i. (x₀, γ₁ i))
+        ((e ∙ λ i. (x₀, γ₂ i)) ∙ λ i. (x₀, γ₃ i)))
+      → ap-∙ αΣ e (λ i. (x₀, γ₁ i)) ∙ ∙_refl (ap αΣ e)
+        ≡ (λ i. ap αΣ (σ i))
+          ∙ ((ap-∙ αΣ (e ∙ λ i. (x₀, γ₂ i)) (λ i. (x₀, γ₃ i))
+                ∙ ∙_refl (ap αΣ (e ∙ λ i. (x₀, γ₂ i))))
+              ∙ (ap-∙ αΣ e (λ i. (x₀, γ₂ i)) ∙ ∙_refl (ap αΣ e)))
+  scoh a' g₀ g₁ g₂' g₃' e γ₁ =
+      path_j
+        (λ g₁ γ₁.
+          (g₂ g₃ : B x₀) (γ₂ : g₀ ≡ g₂) (γ₃ : g₂ ≡ g₃) (γ₄ : g₁ ≡ g₃)
+          (σ : PathP (λ j. a' ≡ (x₀, γ₄ j)) (e ∙ λ i. (x₀, γ₁ i))
+            ((e ∙ λ i. (x₀, γ₂ i)) ∙ λ i. (x₀, γ₃ i)))
+          → ap-∙ αΣ e (λ i. (x₀, γ₁ i)) ∙ ∙_refl (ap αΣ e)
+            ≡ (λ i. ap αΣ (σ i))
+              ∙ ((ap-∙ αΣ (e ∙ λ i. (x₀, γ₂ i)) (λ i. (x₀, γ₃ i))
+                    ∙ ∙_refl (ap αΣ (e ∙ λ i. (x₀, γ₂ i))))
+                  ∙ (ap-∙ αΣ e (λ i. (x₀, γ₂ i)) ∙ ∙_refl (ap αΣ e))))
+        (λ g₂ g₃ γ₂.
+          path_j
+            (λ g₂ γ₂.
+              (γ₃ : g₂ ≡ g₃) (γ₄ : g₀ ≡ g₃)
+              (σ : PathP (λ j. a' ≡ (x₀, γ₄ j)) (e ∙ refl)
+                ((e ∙ λ i. (x₀, γ₂ i)) ∙ λ i. (x₀, γ₃ i)))
+              → ap-∙ αΣ e refl ∙ ∙_refl (ap αΣ e)
+                ≡ (λ i. ap αΣ (σ i))
+                  ∙ ((ap-∙ αΣ (e ∙ λ i. (x₀, γ₂ i)) (λ i. (x₀, γ₃ i))
+                        ∙ ∙_refl (ap αΣ (e ∙ λ i. (x₀, γ₂ i))))
+                      ∙ (ap-∙ αΣ e (λ i. (x₀, γ₂ i)) ∙ ∙_refl (ap αΣ e))))
+            (λ γ₃.
+              path_j
+                (λ g₃ γ₃.
+                  (γ₄ : g₀ ≡ g₃)
+                  (σ : PathP (λ j. a' ≡ (x₀, γ₄ j)) (e ∙ refl) ((e ∙ refl) ∙ λ i. (x₀, γ₃ i)))
+                  → ap-∙ αΣ e refl ∙ ∙_refl (ap αΣ e)
+                    ≡ (λ i. ap αΣ (σ i))
+                      ∙ ((ap-∙ αΣ (e ∙ refl) (λ i. (x₀, γ₃ i)) ∙ ∙_refl (ap αΣ (e ∙ refl)))
+                          ∙ (ap-∙ αΣ e refl ∙ ∙_refl (ap αΣ e))))
+                (λ γ₄.
+                  subst⁻¹
+                    (λ γ₄.
+                      (σ : PathP (λ j. a' ≡ (x₀, γ₄ j)) (e ∙ refl) ((e ∙ refl) ∙ refl))
+                      → ap-∙ αΣ e refl ∙ ∙_refl (ap αΣ e)
+                        ≡ (λ i. ap αΣ (σ i))
+                          ∙ ((ap-∙ αΣ (e ∙ refl) refl ∙ ∙_refl (ap αΣ (e ∙ refl)))
+                              ∙ (ap-∙ αΣ e refl ∙ ∙_refl (ap αΣ e))))
+                    (prop→set (Bp x₀) g₀ g₀ γ₄ refl) base)
+                γ₃)
+            γ₂)
+        γ₁ g₂' g₃'
+    where
+      base : (σ : (e ∙ refl) ≡ ((e ∙ refl) ∙ refl))
+          → ap-∙ αΣ e refl ∙ ∙_refl (ap αΣ e)
+            ≡ ap (ap αΣ) σ
+              ∙ ((ap-∙ αΣ (e ∙ refl) refl ∙ ∙_refl (ap αΣ (e ∙ refl)))
+                  ∙ (ap-∙ αΣ e refl ∙ ∙_refl (ap αΣ e)))
+      base σ =
+          ap-∙-refl αΣ e
+          ∙ (ap (ap (ap αΣ)) (
+                prop→set (sA a' (x₀, g₀)) (e ∙ refl) e (∙_refl e)
+                  (σ ∙ (∙_refl (e ∙ refl) ∙ ∙_refl e)))
+              ∙ (ap-∙ (ap αΣ) σ (∙_refl (e ∙ refl) ∙ ∙_refl e)
+                  ∙ cong₂∙ refl (
+                      ap-∙ (ap αΣ) (∙_refl (e ∙ refl)) (∙_refl e)
+                      ∙ sym (cong₂∙ (ap-∙-refl αΣ (e ∙ refl)) (ap-∙-refl αΣ e)))))
+
+-- Paths in Σ (x : A) Π k. B x k with a fixed first component are families
+-- of paths; an equation of such composites holds if it holds pointwise.
+mod _ {ℓ ℓ' ℓ''} {A : Type ℓ} {K : Type ℓ'} (B : A → K → Type ℓ'') (a : A) where
+  abbrev pub κ : {f f' : (k : K) → B a k}
+      → ((k : K) → f k ≡ f' k)
+      → ◌≡◌ {A = (x : A) × ((k : K) → B x k)} (a, f) (a, f')
+  κ P = λ i. (a, λ k. P k i)
+
+  pub κ-∙ : {f₁ f₂ f₃ : (k : K) → B a k} (P : (k : K) → f₁ k ≡ f₂ k) (Q : (k : K) → f₂ k ≡ f₃ k)
+      → κ P ∙ κ Q ≡ κ λ k. P k ∙ Q k
+  κ-∙ P Q = sym (ap-∙ (λ f. (a, f)) (λ i k. P k i) λ i k. Q k i)
+
+  pub κ-cert :
+      {f₁ f₂ f₃ f₄ f₅ : (k : K) → B a k} (P₁ : (k : K) → f₁ k ≡ f₂ k) (P₂ : (k : K) → f₂ k ≡ f₃ k)
+      (P₃ : (k : K) → f₁ k ≡ f₄ k) (P₄ : (k : K) → f₄ k ≡ f₅ k) (P₅ : (k : K) → f₅ k ≡ f₃ k)
+      → ((k : K) → P₁ k ∙ P₂ k ≡ P₃ k ∙ (P₄ k ∙ P₅ k))
+      → κ P₁ ∙ κ P₂ ≡ κ P₃ ∙ (κ P₄ ∙ κ P₅)
+  κ-cert P₁ P₂ P₃ P₄ P₅ h =
+      κ-∙ P₁ P₂
+      ∙ (ap κ (λ j k. h k j) ∙ sym (cong₂∙ {p = κ P₃} refl (κ-∙ P₄ P₅) ∙ κ-∙ P₃ λ k. P₄ k ∙ P₅ k))
+
+  pub κ-tri :
+      {f₁ f₂ f₃ f₄ : (k : K) → B a k} (P₁ : (k : K) → f₁ k ≡ f₂ k) (P₂ : (k : K) → f₂ k ≡ f₃ k)
+      (P₃ : (k : K) → f₃ k ≡ f₄ k) (P₄ : (k : K) → f₁ k ≡ f₄ k)
+      → ((k : K) → P₁ k ∙ (P₂ k ∙ P₃ k) ≡ P₄ k)
+      → κ P₁ ∙ (κ P₂ ∙ κ P₃) ≡ κ P₄
+  κ-tri P₁ P₂ P₃ P₄ h =
+      cong₂∙ {p = κ P₁} refl (κ-∙ P₂ P₃) ∙ (κ-∙ P₁ (λ k. P₂ k ∙ P₃ k) ∙ ap κ λ j k. h k j)
+
+-- The coherence of the natural table with subst_refl, at one value.
+pub star-slot {ℓ ℓ'} : {Y : Type ℓ} (E : Y → Type ℓ') {y : Y} (v : E y)
+    → ap (subst E (refl {a = y})) (sym (subst_refl E v))
+        ∙ (subst_refl E (subst E refl v) ∙ subst_refl E v)
+      ≡ subst_refl E v
+star-slot E v =
+    sym (
+      ∙_assoc (ap (subst E refl) (sym (subst_refl E v))) (subst_refl E (subst E refl v))
+        (subst_refl E v))
+    ∙ (cong₂∙ (hnat (subst E refl) (λ w. w) (subst_refl E) (sym (subst_refl E v))) refl
+        ∙ ∙-sym-l (subst_refl E v) (subst_refl E v))

@@ -1,0 +1,106 @@
+-- At startup the selected lists must be good for *all* displayed
+-- restrictions. Compare their witnesses by injectivity. Keep the list
+-- itself literal, so the label square still computes to refl.
+from sst.Cat.ColumnsGrades use base, grades
+from sst.Cat.Displayed use displayed, displayed-laws
+from sst.Placement.Iteration use columns, columns-laws
+from sst.Placement.Refinement use Action, Comp, Image, Tet, double, image, part, tet-prop
+from sst.Placement.State use State
+from sst.Placement.Step use Grades, Laws, masks
+from sst.Placement.Supply use Operation, Supply
+from sst.Placement.Vertex use Good, Good-prop, good_iso, start, start_of, vertex_bank
+from std.Equiv use comp_iso, inv_iso, iso_to_equiv, ◌≃◌
+from std.HLevel use prop→path_p, Π_prop
+from std.Nat use suc, ℕ
+from std.Path use PathP, refl
+
+abbrev pub idx : ℕ → ℕ
+idx m = suc (double m)
+
+mod _ {ℓ} (op : Operation {ℓ}) (X : Type ℓ) where
+  abbrev pub startup : (G : Grades) → Laws G → State {ℓ} (masks G)
+  startup G law = start_of (masks G) law.P-set law.mono law.P-finite op X
+
+  abbrev pub full : Grades
+  full = displayed suc
+
+  abbrev pub left : State {ℓ} (masks base)
+  left = part full idx (startup full (displayed-laws suc))
+
+  abbrev pub right : State {ℓ} (masks (columns suc))
+  right = startup (columns suc) (columns-laws suc)
+
+  abbrev pub S : Supply X
+  S = (op X).0
+
+  abbrev pub law : (i : 𝕀) → Laws (grades i)
+  law i = coe 1 i (j. Laws (grades j)) (columns-laws suc)
+
+  abbrev pub witness : (i : 𝕀) (θ : S.Θ) (m : ℕ) → ((grades i).P m → S.N θ) → Type ℓ
+  witness i θ m a = Good (masks (grades i)) (law i).P-set (law i).mono (law i).P-finite {m = m} a
+
+  abbrev pub all : (θ : S.Θ) (m : ℕ) → (base.P m → S.N θ) → Type ℓ
+  all θ m a =
+      Good (masks full) (displayed-laws suc).P-set (displayed-laws suc).mono
+        (displayed-laws suc).P-finite {m = idx m} a
+
+  abbrev pub good : (θ : S.Θ) (m : ℕ) (a : base.P m → S.N θ) → all θ m a ≃ witness 0 θ m a
+  good θ m a = iso_to_equiv (
+      comp_iso
+        (good_iso (masks full) (displayed-laws suc).P-set (displayed-laws suc).mono
+          (displayed-laws suc).P-finite {m = idx m} a)
+        (inv_iso (good_iso (masks base) (law 0).P-set (law 0).mono (law 0).P-finite {m = m} a)))
+
+  abbrev pub proof : (i : 𝕀) (θ : S.Θ) (m : ℕ) → ((grades i).P m → S.N θ) → Type ℓ
+  proof i θ m a = V i (all θ m a) (witness i θ m a) (good θ m a)
+
+  abbrev pub A : (i : 𝕀) → S.Θ → ℕ → Type ℓ
+  A i θ m = (a : (grades i).P m → S.N θ) × proof i θ m a
+
+  abbrev pub Stable : (i : 𝕀) → Type (ℓ + 1)
+  Stable i =
+      (θ : S.Θ) (d m : ℕ) (s : (grades i).T d m) (x : A i θ m)
+      → proof i θ d λ t. x.0 ((grades i).act s t)
+
+  pub stable-prop : IsProp (Stable 1)
+  stable-prop = Π_prop λ θ. Π_prop λ d. Π_prop λ m. Π_prop λ s. Π_prop λ x.
+      Good-prop (masks (columns suc)) (columns-laws suc).P-set (columns-laws suc).mono
+        (columns-laws suc).P-finite {m = d} _
+
+  abbrev pub f : (i : 𝕀) → Action (grades i) S.Θ (A i)
+  unfolding start_of start
+  f i θ d m s x = (λ t. x.0 ((grades i).act s t),
+      prop→path_p Stable stable-prop (λ u d' m' l a. (left.system.f u {d = d'} {m = m'} l a).1)
+        (λ u d' m' l a. (right.system.f u {d = d'} {m = m'} l a).1) i θ d m s x)
+
+  abbrev pub C : (i : 𝕀) → Type (ℓ + 1)
+  C i = Comp (grades i) S.Θ (A i) (f i)
+
+  pub c-prop : IsProp (C 1)
+  unfolding start_of start
+  c-prop = Π_prop λ θ.
+      Π_prop λ k. Π_prop λ d. Π_prop λ m. Π_prop λ s. Π_prop λ l. Π_prop λ x. right.names θ k _ _
+
+  abbrev pub c : (i : 𝕀) → C i
+  unfolding start_of start
+  c i =
+      prop→path_p C c-prop (λ u k d m s l. left.system.c u {k = k} {d = d} {m = m} s l)
+        (λ u k d m s l. right.system.c u {k = k} {d = d} {m = m} s l) i
+
+  abbrev pub line : PathP (λ i. Image {ℓ} (grades i)) (image base left) (image (columns suc) right)
+  unfolding start_of start
+  line i = (vertex_bank (masks (grades i)) X,
+      record {
+        Θ = S.Θ;
+        A = A i;
+        α = λ θ x t. S.h θ (x.0 t);
+        f = λ θ {d} {m}. f i θ d m;
+        ρ = λ θ s x. refl;
+        c = λ θ {k} {d} {m}. c i θ k d m;
+        tet = λ θ {n} {k} {d} {m}.
+            prop→path_p (λ j. Tet (grades j) S.Θ (A j) (f j) (c j))
+              (tet-prop (columns suc) S.Θ (A 1) (f 1) (c 1) right.names)
+              (λ u n' k' d' m' s l t. left.system.tet u {n = n'} {k = k'} {d = d'} {m = m'} s l t)
+              (λ u n' k' d' m' s l t. right.system.tet u {n = n'} {k = k'} {d = d'} {m = m'} s l t)
+              i θ n k d m;
+      })

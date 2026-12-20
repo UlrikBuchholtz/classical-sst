@@ -1,0 +1,104 @@
+-- sst.Main — the classical instantiation. This is the only module that
+-- imports sst.Classical.
+--
+-- At each universe level ℓ:
+-- - `operation` supplies names with adequate finite placements. It uses
+--   the two finite-join criteria proved in sst.Base.FiniteJoins.
+-- - `program` iterates the renewal step with the Columns grades.
+-- - `boundary` and `boundary₃` compare its classifiers through heights
+--   2 and 3 and its matching types with the boundaries B₁ through B₄.
+-- - `universe`: 𝒰 with El, a strict point of the displayed classifier at ℓ + 1 (sst.Cat.Universe).
+-- - `universe-edges`: the edges of 𝒰 between A and B are the functions A → B;
+--   `universe-triangles`: the triangles of 𝒰 are homotopies g ∘ f ≡ h.
+-- - `universe-segal` and `universe-complete`: 𝒰 is inner Segal at height 2
+--   and complete (sst.Cat.UniverseProps and sst.Cat.UniverseTriangles).
+-- - `columns-universe`: the base as a Columns SST. It is complete and
+--   semi-Segal at every height, with a non-set hom. `universe-category`
+--   packages this SST with the two category laws.
+--
+-- Axioms: `Prim.Axiom.ac` (set choice) and `sst.Classical.sc` (sets cover),
+-- combined into ACtype {ℓ, ℓ} as `sst.Classical.actype`. No other axiom.
+
+from sst.Base.FiniteJoins use criterion-i, criterion-ii
+from sst.Cat.Columns use universe-sst as base-sst
+from sst.Cat.ColumnsLevel2 use actual
+from sst.Cat.ColumnsUniverse use
+    Interpretation, all-heights, category, complete as base-complete, higher-hom, low, segal₂
+from sst.Cat.Segal use Cat∞, IsComplete, IsSemiSegal, seg
+from sst.Cat.Simplices use SST, lawc, 𝔾c
+from sst.Cat.Universe use A₁, UniverseComplete, UniverseSegal₂, law, universe-sst, 𝔾
+from sst.Cat.UniverseProps use
+    Fun₁, Triangles, edge-equiv, universe-complete as complete, universe-segal as segal
+from sst.Cat.UniverseTriangles use triangles
+from sst.Choice.Operation use supply_operation
+from sst.Classical use actype
+from sst.Comparison.Run use boundary as run_boundary, boundary₃ as run_boundary₃
+from sst.Placement.Iteration use columns_program, run
+from sst.Placement.Supply use Operation
+from sst.Target use BoundaryTo2, BoundaryTo3, Program
+from std.Equiv use IsEquiv, ◌≃◌
+from std.Path use refl, ◌≡◌
+
+-- The supply operation at level ℓ.
+pub operation {ℓ} : Operation {ℓ}
+operation = supply_operation (actype {ℓ, ℓ}) criterion-i criterion-ii
+
+-- The Columns program built from that operation.
+abbrev pub program {ℓ} : Program {ℓ}
+program = columns_program operation
+
+-- Boundary through height 2.
+pub boundary {ℓ} : BoundaryTo2 (program {ℓ})
+boundary = run_boundary operation
+
+-- Boundary through height 3.
+pub boundary₃ {ℓ} : BoundaryTo3 (program {ℓ})
+boundary₃ = run_boundary₃ operation
+
+-- The universe of small types with El, as an SST of the displayed
+-- classifier at level ℓ + 1.
+pub universe {ℓ} : SST (operation {ℓ + 1}) (𝔾 {ℓ} (operation {ℓ + 1})) (law {ℓ} (operation {ℓ + 1}))
+universe = universe-sst (operation {ℓ + 1})
+
+-- The edges of 𝒰 between A and B are the functions A → B.
+pub universe-edges {ℓ} : (A B : Type ℓ) → A₁ (operation {ℓ + 1}) A B ≃ Fun₁ A B
+universe-edges = edge-equiv operation
+
+-- The triangles of 𝒰 are homotopies of functions.
+pub universe-triangles {ℓ} : Triangles (operation {ℓ + 1})
+universe-triangles = triangles operation
+
+-- 𝒰 is inner Segal at height 2 and complete.
+pub universe-segal {ℓ} : UniverseSegal₂ (operation {ℓ + 1})
+universe-segal = segal operation universe-triangles
+
+pub universe-complete {ℓ} : UniverseComplete (operation {ℓ + 1})
+universe-complete = complete operation universe-triangles
+
+-- The base point after forgetting the displays.
+abbrev pub columns-universe {ℓ} :
+    SST (operation {ℓ + 1}) (𝔾c {ℓ + 1} operation) (lawc {ℓ + 1} operation)
+columns-universe = base-sst operation
+
+pub columns-interpretation {ℓ} : Interpretation (actual (operation {ℓ + 1}))
+columns-interpretation = low operation
+
+pub columns-complete {ℓ} : IsComplete operation (columns-universe {ℓ})
+columns-complete = base-complete operation
+
+pub columns-segal₂ {ℓ} : unfold run in IsEquiv (seg operation 0 ((columns-universe {ℓ}).0 2))
+unfolding run
+columns-segal₂ = segal₂ operation
+
+pub columns-higher-hom : IsSet ((actual (operation {2})).0 (Unit {1}) (Type 0)) → ⊥
+columns-higher-hom = higher-hom operation
+
+pub columns-segal {ℓ} : IsSemiSegal operation (columns-universe {ℓ})
+columns-segal = all-heights operation
+
+unfoldable pub universe-category {ℓ} : Cat∞ (operation {ℓ + 1})
+universe-category = category operation
+
+pub universe-category-base {ℓ} : (universe-category {ℓ}).0 ≡ columns-universe {ℓ}
+unfolding universe-category category
+universe-category-base = refl

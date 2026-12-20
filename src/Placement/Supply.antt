@@ -1,0 +1,53 @@
+-- sst.Placement.Supply — supplies of names and their placement types.
+-- With U = Type ℓ: parameters Θ in V, name sets N θ in U, supplies in W.
+
+from sst.Base.Acyclic use IsAcyclic, acyclic→const_equiv
+from sst.Base.Finite use Finite, ◌↪◌
+from std.Equiv use IsContr
+from std.Path use ◌≡◌
+
+-- Paths descend off P: for every family u of paths indexed by P there is a
+-- unique path whose constant family is u, up to equality of functions.
+abbrev pub AdequateAt {κ μ} : Type μ → Type ((κ + 1) ⊔ μ)
+AdequateAt P =
+    (X : Type κ) (x y : X) (u : P → x ≡ y)
+    → IsContr ((q : x ≡ y) × (◌≡◌ {A = P → x ≡ y} (λ p. q) u))
+
+-- Acyclic types are adequate at every level:
+-- adequacy at u is contractibility of the fibre over u of the constant map.
+pub acyclic→adequate {κ μ} : {P : Type μ} → IsAcyclic P → AdequateAt {κ, μ} P
+acyclic→adequate c X x y u = acyclic→const_equiv {Y = X} c x y u
+
+-- A supply over X: a parameter type, and for each parameter a set of names
+-- labelled in X.
+pub record Supply {ℓ} (X : Type ℓ) : Type (ℓ + 2) where
+  pub Θ : Type (ℓ + 1)
+  pub N : Θ → Type ℓ
+  pub sets : (θ : Θ) → IsSet (N θ)
+  pub h : (θ : Θ) → N θ → X
+
+mod _ {ℓ} {X : Type ℓ} (S : Supply X) where
+  -- Placements of a list x : J → X: a parameter, distinct names for the
+  -- entries, and a pin h θ (a t) ≡ x t for each entry.
+  abbrev pub Placed : (J : Type 0) → (J → X) → Type (ℓ + 1)
+  Placed J x = (θ : S.Θ) × (a : J ↪ S.N θ) × ((t : J) → S.h θ (a.0 t) ≡ x t)
+
+  -- Every finite placement type is adequate at level ℓ. Since adequacy
+  -- is a proposition, a mere enumeration suffices.
+  abbrev pub Enough : Type (ℓ + 1)
+  Enough = (J : Type 0) → Finite J → (x : J → X) → AdequateAt {ℓ, ℓ + 1} (Placed J x)
+
+  -- Acyclicity is required only after summing over Θ.
+  abbrev pub Acyclic : Type (ℓ + 1)
+  Acyclic = (J : Type 0) → Finite J → (x : J → X) → IsAcyclic (Placed J x)
+
+  pub acyclic→enough : Acyclic → Enough
+  acyclic→enough ac J fJ x = acyclic→adequate (ac J fJ x)
+
+-- An operation: a supply with enough placements over every X. This is
+-- structure, separate from any proof that choice supplies it.
+abbrev pub Operation {ℓ} : Type (ℓ + 2)
+Operation = (X : Type ℓ) → (S : Supply X) × Enough S
+
+pub from_acyclic {ℓ} : ((X : Type ℓ) → (S : Supply X) × Acyclic S) → Operation {ℓ}
+from_acyclic choose X = ((choose X).0, acyclic→enough (choose X).0 (choose X).1)

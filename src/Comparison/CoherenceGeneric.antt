@@ -1,0 +1,189 @@
+-- sst.Comparison.CoherenceGeneric — path algebra for the centre comparison
+-- at grade one over decorated grades (Comparison.CentreGeneric). Over the
+-- columns the fresh value of a slot is the same on both sides of a
+-- certificate (the masks compose judgmentally associatively); over a
+-- decoration the two fresh values are joined by the path of the
+-- associativity of masks. Each lemma reduces by path induction on that path
+-- to its counterpart in Comparison.Coherence. None uses an axiom.
+
+from sst.Comparison.Coherence use N, cong₂∙, g, perk, scoh, slot, star-slot, αΣ
+from sst.Placement.Paths use ap-∙
+from std.Path use
+    PathP, ap, path_j, refl, refl_∙, subst, subst_refl, sym, to_path_p, ∙_refl, ◌∙◌, ◌≡◌
+
+-- A path over a varying left end, as a composite.
+pub pathp→∙ {ℓ} : {A : Type ℓ} {a a' c : A} {x : a ≡ c} (S : a ≡ a') {y : a' ≡ c}
+    → PathP (λ i. S i ≡ c) x y
+    → x ≡ S ∙ y
+pathp→∙ {a = a} {c = c} {x = x} S {y = y} =
+    path_j (λ a' S. (y : a' ≡ c) → PathP (λ i. S i ≡ c) x y → x ≡ S ∙ y) (λ y h. h ∙ sym (refl_∙ y))
+      S y
+
+pub ∙→pathp {ℓ} : {A : Type ℓ} {a a' c : A} {x : a ≡ c} (S : a ≡ a') {y : a' ≡ c}
+    → x ≡ S ∙ y
+    → PathP (λ i. S i ≡ c) x y
+∙→pathp {a = a} {c = c} {x = x} S {y = y} =
+    path_j (λ a' S. (y : a' ≡ c) → x ≡ S ∙ y → PathP (λ i. S i ≡ c) x y) (λ y h. h ∙ refl_∙ y) S y
+
+-- The certificate at one slot with two fresh values z₁, z₂ joined by ω.
+mod _ {ℓ ℓ'} {Y : Type ℓ} (E : Y → Type ℓ') {y : Y}
+    (lc : refl {a = y} ∙ refl ≡ refl ∙ (refl ∙ refl)) (lcp : sym lc ≡ refl_∙ (refl ∙ refl)) where
+  abbrev pub G' : (z : (w : Y) × E w) → z.0 ≡ y → E y
+  G' z T = g E lc lcp (subst E T z.1)
+
+  pub perk2 :
+      (z₁ z₂ : (w : Y) × E w) (ω : z₁ ≡ z₂) (P₁ Q₁ : z₁.0 ≡ y) (P₂ Q₂ Q₃ : z₂.0 ≡ y)
+      (h₁ : Q₁ ≡ P₁ ∙ refl) (h₂ : Q₂ ≡ Q₃ ∙ refl) (h₃ : Q₃ ≡ P₂ ∙ refl)
+      (Spin : PathP (λ i. (ω i).0 ≡ y) Q₁ Q₂) (Pe : PathP (λ i. (ω i).0 ≡ y) P₁ P₂)
+      → PathP (λ i. Spin i ≡ Pe i) (h₁ ∙ ∙_refl P₁) ((h₂ ∙ ∙_refl Q₃) ∙ (h₃ ∙ ∙_refl P₂))
+      → to_path_p (λ _. E y) (slot E lc lcp z₁.1 P₁ Q₁ h₁)
+          ∙ ap (g E lc lcp) ((λ j. G' (ω j) (Pe j)) ∙ N E lc lcp (G' z₂ P₂))
+        ≡ (λ i. G' (ω i) (Spin i))
+          ∙ (to_path_p (λ _. E y) (slot E lc lcp z₂.1 Q₃ Q₂ h₂)
+              ∙ ap (g E lc lcp) (to_path_p (λ _. E y) (slot E lc lcp z₂.1 P₂ Q₃ h₃)))
+  perk2 z₁ z₂ ω P₁ Q₁ =
+      path_j
+        (λ z₂ ω.
+          (P₂ Q₂ Q₃ : z₂.0 ≡ y) (h₁ : Q₁ ≡ P₁ ∙ refl) (h₂ : Q₂ ≡ Q₃ ∙ refl) (h₃ : Q₃ ≡ P₂ ∙ refl)
+          (Spin : PathP (λ i. (ω i).0 ≡ y) Q₁ Q₂) (Pe : PathP (λ i. (ω i).0 ≡ y) P₁ P₂)
+          → PathP (λ i. Spin i ≡ Pe i) (h₁ ∙ ∙_refl P₁) ((h₂ ∙ ∙_refl Q₃) ∙ (h₃ ∙ ∙_refl P₂))
+          → to_path_p (λ _. E y) (slot E lc lcp z₁.1 P₁ Q₁ h₁)
+              ∙ ap (g E lc lcp) ((λ j. G' (ω j) (Pe j)) ∙ N E lc lcp (G' z₂ P₂))
+            ≡ (λ i. G' (ω i) (Spin i))
+              ∙ (to_path_p (λ _. E y) (slot E lc lcp z₂.1 Q₃ Q₂ h₂)
+                  ∙ ap (g E lc lcp) (to_path_p (λ _. E y) (slot E lc lcp z₂.1 P₂ Q₃ h₃))))
+        (λ P₂ Q₂ Q₃ h₁ h₂ h₃ Spin Pe. base P₂ Pe Q₂ Q₃ h₁ h₂ h₃ Spin) ω
+    where
+      base :
+          (P₂ : z₁.0 ≡ y) (Pe : P₁ ≡ P₂) (Q₂ Q₃ : z₁.0 ≡ y) (h₁ : Q₁ ≡ P₁ ∙ refl)
+          (h₂ : Q₂ ≡ Q₃ ∙ refl) (h₃ : Q₃ ≡ P₂ ∙ refl) (Spin : Q₁ ≡ Q₂)
+          → PathP (λ i. Spin i ≡ Pe i) (h₁ ∙ ∙_refl P₁) ((h₂ ∙ ∙_refl Q₃) ∙ (h₃ ∙ ∙_refl P₂))
+          → to_path_p (λ _. E y) (slot E lc lcp z₁.1 P₁ Q₁ h₁)
+              ∙ ap (g E lc lcp) ((λ j. G' z₁ (Pe j)) ∙ N E lc lcp (G' z₁ P₂))
+            ≡ (λ i. G' z₁ (Spin i))
+              ∙ (to_path_p (λ _. E y) (slot E lc lcp z₁.1 Q₃ Q₂ h₂)
+                  ∙ ap (g E lc lcp) (to_path_p (λ _. E y) (slot E lc lcp z₁.1 P₂ Q₃ h₃)))
+      base P₂ Pe =
+          path_j
+            (λ P₂ Pe.
+              (Q₂ Q₃ : z₁.0 ≡ y) (h₁ : Q₁ ≡ P₁ ∙ refl) (h₂ : Q₂ ≡ Q₃ ∙ refl) (h₃ : Q₃ ≡ P₂ ∙ refl)
+              (Spin : Q₁ ≡ Q₂)
+              → PathP (λ i. Spin i ≡ Pe i) (h₁ ∙ ∙_refl P₁) ((h₂ ∙ ∙_refl Q₃) ∙ (h₃ ∙ ∙_refl P₂))
+              → to_path_p (λ _. E y) (slot E lc lcp z₁.1 P₁ Q₁ h₁)
+                  ∙ ap (g E lc lcp) ((λ j. G' z₁ (Pe j)) ∙ N E lc lcp (G' z₁ P₂))
+                ≡ (λ i. G' z₁ (Spin i))
+                  ∙ (to_path_p (λ _. E y) (slot E lc lcp z₁.1 Q₃ Q₂ h₂)
+                      ∙ ap (g E lc lcp) (to_path_p (λ _. E y) (slot E lc lcp z₁.1 P₂ Q₃ h₃))))
+            (λ Q₂ Q₃ h₁ h₂ h₃ Spin coh.
+              cong₂∙ refl (ap (ap (g E lc lcp)) (refl_∙ (N E lc lcp (G' z₁ P₁))))
+              ∙ perk E lc lcp z₁.1 P₁ Q₁ Q₂ Q₃ h₁ h₂ h₃ Spin (pathp→∙ Spin coh))
+            Pe
+
+-- The coherence of the composition square of the new names, with two
+-- fresh names a₁, a₂ joined by ω'.
+mod _ {ℓ ℓ' ℓ''} {U : Type ℓ} (B : U → Type ℓ') (Bp : (x : U) → IsProp (B x))
+    (sA : IsSet ((x : U) × B x)) {Y : Type ℓ''} (α' : U → Y) (x₀ : U) where
+  pub scoh2 :
+      (a₁ a₂ : (x : U) × B x) (ω' : a₁ ≡ a₂) (g₀ g₁ g₂ g₃ g₀' : B x₀) (γ₁ : g₀ ≡ g₁)
+      (e₁ : a₁ ≡ (x₀, g₀)) (e₂ : a₂ ≡ (x₀, g₀')) (γε : g₀ ≡ g₀')
+      (ε : PathP (λ j. ω' j ≡ (x₀, γε j)) e₁ e₂) (γ₂ : g₀' ≡ g₂) (γ₃ : g₂ ≡ g₃) (γ₄ : g₁ ≡ g₃)
+      (σ : PathP
+        (λ i. ω' i ≡ (x₀, γ₄ i))
+        (e₁ ∙ λ i. (x₀, γ₁ i))
+        ((e₂ ∙ λ i. (x₀, γ₂ i)) ∙ λ i. (x₀, γ₃ i)))
+      → PathP
+          (λ i. ap (αΣ B Bp sA α' x₀) (σ i) ≡ ap (αΣ B Bp sA α' x₀) (ε i))
+          (ap-∙ (αΣ B Bp sA α' x₀) e₁ (λ i. (x₀, γ₁ i)) ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) e₁))
+          ((ap-∙ (αΣ B Bp sA α' x₀) (e₂ ∙ λ i. (x₀, γ₂ i)) (λ i. (x₀, γ₃ i))
+              ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) (e₂ ∙ λ i. (x₀, γ₂ i))))
+            ∙ (ap-∙ (αΣ B Bp sA α' x₀) e₂ (λ i. (x₀, γ₂ i)) ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) e₂)))
+  scoh2 a₁ a₂ ω' g₀ g₁ g₂ g₃ g₀' γ₁ e₁ =
+      path_j
+        (λ a₂ ω'.
+          (e₂ : a₂ ≡ (x₀, g₀')) (γε : g₀ ≡ g₀') (ε : PathP (λ j. ω' j ≡ (x₀, γε j)) e₁ e₂)
+          (γ₂ : g₀' ≡ g₂) (γ₃ : g₂ ≡ g₃) (γ₄ : g₁ ≡ g₃)
+          (σ : PathP (λ i. ω' i ≡ (x₀, γ₄ i)) (e₁ ∙ λ i. (x₀, γ₁ i))
+            ((e₂ ∙ λ i. (x₀, γ₂ i)) ∙ λ i. (x₀, γ₃ i)))
+          → PathP (λ i. ap (αΣ B Bp sA α' x₀) (σ i) ≡ ap (αΣ B Bp sA α' x₀) (ε i))
+              (ap-∙ (αΣ B Bp sA α' x₀) e₁ (λ i. (x₀, γ₁ i)) ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) e₁))
+              ((ap-∙ (αΣ B Bp sA α' x₀) (e₂ ∙ λ i. (x₀, γ₂ i)) (λ i. (x₀, γ₃ i))
+                  ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) (e₂ ∙ λ i. (x₀, γ₂ i))))
+                ∙ (ap-∙ (αΣ B Bp sA α' x₀) e₂ (λ i. (x₀, γ₂ i))
+                    ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) e₂))))
+        (λ e₂ γε. base₁ γε e₂) ω'
+    where
+      base₁ :
+          (γε : g₀ ≡ g₀') (e₂ : a₁ ≡ (x₀, g₀')) (ε : PathP (λ j. a₁ ≡ (x₀, γε j)) e₁ e₂)
+          (γ₂ : g₀' ≡ g₂) (γ₃ : g₂ ≡ g₃) (γ₄ : g₁ ≡ g₃)
+          (σ : PathP
+            (λ i. a₁ ≡ (x₀, γ₄ i))
+            (e₁ ∙ λ i. (x₀, γ₁ i))
+            ((e₂ ∙ λ i. (x₀, γ₂ i)) ∙ λ i. (x₀, γ₃ i)))
+          → PathP
+              (λ i. ap (αΣ B Bp sA α' x₀) (σ i) ≡ ap (αΣ B Bp sA α' x₀) (ε i))
+              (ap-∙ (αΣ B Bp sA α' x₀) e₁ (λ i. (x₀, γ₁ i)) ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) e₁))
+              ((ap-∙ (αΣ B Bp sA α' x₀) (e₂ ∙ λ i. (x₀, γ₂ i)) (λ i. (x₀, γ₃ i))
+                  ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) (e₂ ∙ λ i. (x₀, γ₂ i))))
+                ∙ (ap-∙ (αΣ B Bp sA α' x₀) e₂ (λ i. (x₀, γ₂ i))
+                    ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) e₂)))
+      base₁ γε =
+          path_j
+            (λ g₀' γε.
+              (e₂ : a₁ ≡ (x₀, g₀')) (ε : PathP (λ j. a₁ ≡ (x₀, γε j)) e₁ e₂) (γ₂ : g₀' ≡ g₂)
+              (γ₃ : g₂ ≡ g₃) (γ₄ : g₁ ≡ g₃)
+              (σ : PathP (λ i. a₁ ≡ (x₀, γ₄ i)) (e₁ ∙ λ i. (x₀, γ₁ i))
+                ((e₂ ∙ λ i. (x₀, γ₂ i)) ∙ λ i. (x₀, γ₃ i)))
+              → PathP (λ i. ap (αΣ B Bp sA α' x₀) (σ i) ≡ ap (αΣ B Bp sA α' x₀) (ε i))
+                  (ap-∙ (αΣ B Bp sA α' x₀) e₁ (λ i. (x₀, γ₁ i)) ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) e₁))
+                  ((ap-∙ (αΣ B Bp sA α' x₀) (e₂ ∙ λ i. (x₀, γ₂ i)) (λ i. (x₀, γ₃ i))
+                      ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) (e₂ ∙ λ i. (x₀, γ₂ i))))
+                    ∙ (ap-∙ (αΣ B Bp sA α' x₀) e₂ (λ i. (x₀, γ₂ i))
+                        ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) e₂))))
+            (λ e₂ ε. base₂ e₂ ε) γε
+        where
+          base₂ :
+              (e₂ : a₁ ≡ (x₀, g₀)) (ε : e₁ ≡ e₂) (γ₂ : g₀ ≡ g₂) (γ₃ : g₂ ≡ g₃) (γ₄ : g₁ ≡ g₃)
+              (σ : PathP
+                (λ i. a₁ ≡ (x₀, γ₄ i))
+                (e₁ ∙ λ i. (x₀, γ₁ i))
+                ((e₂ ∙ λ i. (x₀, γ₂ i)) ∙ λ i. (x₀, γ₃ i)))
+              → PathP
+                  (λ i. ap (αΣ B Bp sA α' x₀) (σ i) ≡ ap (αΣ B Bp sA α' x₀) (ε i))
+                  (ap-∙ (αΣ B Bp sA α' x₀) e₁ (λ i. (x₀, γ₁ i)) ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) e₁))
+                  ((ap-∙ (αΣ B Bp sA α' x₀) (e₂ ∙ λ i. (x₀, γ₂ i)) (λ i. (x₀, γ₃ i))
+                      ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) (e₂ ∙ λ i. (x₀, γ₂ i))))
+                    ∙ (ap-∙ (αΣ B Bp sA α' x₀) e₂ (λ i. (x₀, γ₂ i))
+                        ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) e₂)))
+          base₂ e₂ ε =
+              path_j
+                (λ e₂ ε.
+                  (γ₂ : g₀ ≡ g₂) (γ₃ : g₂ ≡ g₃) (γ₄ : g₁ ≡ g₃)
+                  (σ : PathP (λ i. a₁ ≡ (x₀, γ₄ i)) (e₁ ∙ λ i. (x₀, γ₁ i))
+                    ((e₂ ∙ λ i. (x₀, γ₂ i)) ∙ λ i. (x₀, γ₃ i)))
+                  → PathP (λ i. ap (αΣ B Bp sA α' x₀) (σ i) ≡ ap (αΣ B Bp sA α' x₀) (ε i))
+                      (ap-∙ (αΣ B Bp sA α' x₀) e₁ (λ i. (x₀, γ₁ i))
+                        ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) e₁))
+                      ((ap-∙ (αΣ B Bp sA α' x₀) (e₂ ∙ λ i. (x₀, γ₂ i)) (λ i. (x₀, γ₃ i))
+                          ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) (e₂ ∙ λ i. (x₀, γ₂ i))))
+                        ∙ (ap-∙ (αΣ B Bp sA α' x₀) e₂ (λ i. (x₀, γ₂ i))
+                            ∙ ∙_refl (ap (αΣ B Bp sA α' x₀) e₂))))
+                (λ γ₂ γ₃ γ₄ σ.
+                  ∙→pathp (λ i. ap (αΣ B Bp sA α' x₀) (σ i))
+                    (scoh B Bp sA α' x₀ a₁ g₀ g₁ g₂ g₃ e₁ γ₁ γ₂ γ₃ γ₄ σ))
+                ε
+
+-- The coherence of the natural table with subst_refl, with the two values
+-- joined by a path A (Coherence.star-slot at A = refl).
+pub star-slot2 {ℓ ℓ'} : {Y : Type ℓ} (E : Y → Type ℓ') {y : Y} {v₁ v₂ : E y} (A : v₁ ≡ v₂)
+    → ap (subst E (refl {a = y})) (A ∙ sym (subst_refl E v₂))
+        ∙ (subst_refl E (subst E refl v₂) ∙ subst_refl E v₂)
+      ≡ subst_refl E v₁ ∙ A
+star-slot2 E {v₁ = v₁} A =
+    path_j
+      (λ v₂ A.
+        ap (subst E refl) (A ∙ sym (subst_refl E v₂))
+          ∙ (subst_refl E (subst E refl v₂) ∙ subst_refl E v₂)
+        ≡ subst_refl E v₁ ∙ A)
+      (cong₂∙ (ap (ap (subst E refl)) (refl_∙ (sym (subst_refl E v₁)))) refl
+        ∙ (star-slot E v₁ ∙ sym (∙_refl (subst_refl E v₁))))
+      A

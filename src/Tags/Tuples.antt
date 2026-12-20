@@ -1,0 +1,145 @@
+-- sst.Tags.Tuples — sections over Fin n as tuples, and the ordered rows of
+-- face values with their restriction along a tag.
+
+from sst.Tags.Columns use Tag, edge03, face013, face023, ◌∘◌
+from sst.Tags.Enumeration use enumerating
+from sst.Tags.Fin use Fin, first, next
+from sst.Tags.Order use evaluate, lists, tags
+from sst.Tags.Sections use apd
+from std.Equiv use Iso, comp_iso
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, fun_ext, refl, subst, subst_refl, ◌∙◌, ◌≡◌
+
+-- There is no terminal factor when at least one field is present.
+abbrev pub Tuple {ℓ} : {n : ℕ} → (Fin n → Type ℓ) → Type ℓ
+Tuple {n = zero} D = Unit {ℓ}
+Tuple {n = suc zero} D = D first
+Tuple {n = suc (suc n)} D = D first × Tuple λ j. D (next j)
+
+abbrev pub pack {ℓ} : {n : ℕ} (D : Fin n → Type ℓ) → ((j : Fin n) → D j) → Tuple D
+pack {n = zero} D y = tt
+pack {n = suc zero} D y = y first
+pack {n = suc (suc n)} D y = (y first, pack (λ j. D (next j)) λ j. y (next j))
+
+abbrev pub get {ℓ} : {n : ℕ} (D : Fin n → Type ℓ) → Tuple D → (j : Fin n) → D j
+get {n = zero} D u j = elim j [ ]
+get {n = suc zero} D u first = u
+get {n = suc zero} D u (next j) = elim j [ ]
+get {n = suc (suc n)} D u first = u.0
+get {n = suc (suc n)} D u (next j) = get (λ k. D (next k)) u.1 j
+
+pub entry {ℓ} :
+    {n : ℕ} (D : Fin n → Type ℓ) (y : (j : Fin n) → D j) (j : Fin n) → get D (pack D y) j ≡ y j
+entry {n = zero} D y j = elim j [ ]
+entry {n = suc zero} D y first = refl
+entry {n = suc zero} D y (next j) = elim j [ ]
+entry {n = suc (suc n)} D y first = refl
+entry {n = suc (suc n)} D y (next j) = entry (λ k. D (next k)) (λ k. y (next k)) j
+
+pub repack {ℓ} : {n : ℕ} (D : Fin n → Type ℓ) (u : Tuple D) → pack D (get D u) ≡ u
+repack {n = zero} D u = refl
+repack {n = suc zero} D u = refl
+repack {n = suc (suc n)} D u = ap (λ v. (u.0, v)) (repack (λ j. D (next j)) u.1)
+
+abbrev pub split {ℓ} : {n : ℕ} (D : Fin n → Type ℓ) → Iso ((j : Fin n) → D j) (Tuple D)
+split D = record { fun = pack D; inv = get D; rinv = repack D; linv = λ y. fun_ext (entry D y) }
+
+abbrev pub Index : ℕ → ℕ → Type 0
+Index p t = Fin (tags p t).0
+
+abbrev pub tag : {p t : ℕ} → Index p t → Tag p t
+tag {p = p} {t = t} = (tags p t).1.fun
+
+abbrev pub Row {ℓ} : {p t : ℕ} → (Tag p t → Type ℓ) → Type ℓ
+Row D = Tuple λ j. D (tag j)
+
+abbrev pub ordered {ℓ} : {p t : ℕ} (D : Tag p t → Type ℓ) → Iso ((l : Tag p t) → D l) (Row D)
+ordered {p = p} {t = t} D = comp_iso (evaluate p t D) (split λ j. D (tag j))
+
+mod _ {ℓ} {p n t : ℕ} (D : Tag p t → Type ℓ) (s : Tag n t) where
+  abbrev pub Sub : Tag p n → Type ℓ
+  Sub l = D (s ∘ l)
+
+  abbrev pub Rank : Type 0
+  Rank = Index p n → Index p t
+
+  abbrev pub Correct : Rank → Type 0
+  Correct f = (j : Index p n) → tag {p = p} {t = t} (f j) ≡ s ∘ tag {p = p} {t = n} j
+
+  pub rank : Rank
+  rank j = (tags p t).1.inv (s ∘ tag {p = p} {t = n} j)
+
+  pub correct : Correct rank
+  unfolding rank
+  correct j = (tags p t).1.rinv (s ∘ tag {p = p} {t = n} j)
+
+  mod _ (f : Rank) (q : Correct f) where
+    abbrev pub value : Row D → (j : Index p n) → Sub (tag j)
+    value u j = subst D (q j) (get (λ r. D (tag r)) u (f j))
+
+    abbrev pub subtuple : Row D → Row Sub
+    subtuple u = pack (λ r. Sub (tag r)) (value u)
+
+    pub at-entry : (y : (l : Tag p t) → D l) (j : Index p n)
+        → value ((ordered D).fun y) j ≡ y (s ∘ tag {p = p} {t = n} j)
+    unfolding comp_iso
+    at-entry y j =
+        ap (subst D (q j)) (entry (λ r. D (tag r)) (λ r. y (tag r)) (f j)) ∙ apd {D = D} y (q j)
+
+    pub restrict :
+        (y : (l : Tag p t) → D l) → subtuple ((ordered D).fun y) ≡ (ordered Sub).fun λ l. y (s ∘ l)
+    unfolding comp_iso
+    restrict y = ap (pack λ r. Sub (tag r)) (fun_ext (at-entry y))
+
+-- Literal tests: 01,03,13 and 02,03,23
+-- among 01,02,03,12,13,23.
+pub unfolding ordering = (tags, lists, enumerating)
+
+mod _ {ℓ} (D : Tag 1 3 → Type ℓ) where
+  pub a : Fin 3 → Fin 6
+  a first = first
+  a (next first) = next (next first)
+  a (next (next first)) = next (next (next (next first)))
+  a (next (next (next j))) = elim j [ ]
+
+  pub b : Fin 3 → Fin 6
+  b first = next first
+  b (next first) = next (next first)
+  b (next (next first)) = next (next (next (next (next first))))
+  b (next (next (next j))) = elim j [ ]
+
+  pub pa : unfold ordering in Correct D face013 a
+  unfolding ordering a
+  pa first = refl
+  pa (next first) = refl
+  pa (next (next first)) = refl
+  pa (next (next (next j))) = elim j [ ]
+
+  pub pb : unfold ordering in Correct D face023 b
+  unfolding ordering b
+  pb first = refl
+  pb (next first) = refl
+  pb (next (next first)) = refl
+  pb (next (next (next j))) = elim j [ ]
+
+  pub shared :
+      unfold ordering in
+      (u : Row D)
+      → ◌≡◌ {A = D edge03} (subtuple D face013 a pa u).1.0 (subtuple D face023 b pb u).1.0
+  unfolding ordering a b pa pb
+  shared u = refl
+
+  -- Without regularity the transport along refl is the identity only up
+  -- to a path.
+  pub direct :
+      unfold ordering in (u : Row D) → ◌≡◌ {A = D edge03} (subtuple D face013 a pa u).1.0 u.1.1.0
+  unfolding ordering a pa
+  direct u = subst_refl D u.1.1.0
+
+  pub from-section :
+      unfold ordering in
+      (y : (l : Tag 1 3) → D l)
+      → subtuple D face023 b pb ((ordered D).fun y)
+        ≡ (ordered (Sub D face023)).fun λ l. y (face023 ∘ l)
+  unfolding ordering
+  from-section y = restrict D face023 b pb y

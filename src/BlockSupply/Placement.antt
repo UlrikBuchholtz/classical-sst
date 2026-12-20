@@ -1,0 +1,277 @@
+-- sst.BlockSupply.Placement — the block placement theorem. For a
+-- labelled set d with discrete carrier and surjective labels, finite J and
+-- y : J → X,
+--
+--     Σ s : S(d), Mark_y(L s) ≃ colim Z_n ≃ colim Z'_n ≃ colim T_n ≃ S(d).
+--
+-- Flattening gives the marked cocone. Waiting times and the orbit
+-- comparison remove the tail. Restricting to the left summand then
+-- allows deletion and insertion, which give inverse equivalences
+-- compatible with the transition maps.
+
+from sst.Base.ColimitFacts use SeqColim-equiv
+from sst.Base.ColimitFamilies use flattening-fam, prop_seq_contr, Σdiag
+from sst.Base.Finite use Finite, Finite→set, Injective
+from sst.Base.FiniteInduction use fib_prop, finite_bound, finite_dec_fib
+from sst.Base.Orbit use L as Σorbit, O, Ob, Orbit, orbit-comparison, π
+from sst.Base.Sequential use SeqColim, SeqColim-rec, SeqDiagram, glue, ι
+from sst.BlockSupply.Complement use R, R-inserted, R-sum, ins, lab_of, σ, σ-mark
+from sst.BlockSupply.Telescope use
+    B, C, C-discrete, L, Ln, S, Tel, del-mem, e-fun, e-lab, e-tail, ins-mem, m, shiftE
+from sst.Hyp use IsSurj
+from sst.Lab.Paths use
+    Injective-prop, Lab, LabEquiv, Mark, car, car_set, lab, lab_path, mark_act,
+    mark_transport-lab_path
+from sst.Lab.Sum use ℕ·, ◌⊕◌
+from std.Equiv use Fiber, IsContr, IsContr-prop, Iso, comp_equiv, inv_equiv, iso_to_equiv, ◌≃◌
+from std.HLevel use Π_prop, Σ_prop_path
+from std.Logic use Lift, Lift-prop, inl, inr, ∥∥₁_elim, ∥∥₁_prop
+from std.Nat use le_of_suc-le-suc, suc, zero, zero-le, ℕ, ◌≤◌
+from std.Path use ap, path_j, refl, refl_∙, sym, to_path_p, transport, ◌∙◌, ◌≡◌
+from std.Sum use inl-injective
+
+-- ── Marks whose names lie in the left summand
+
+mod _ {ℓ} {X : Type ℓ} {J : Type 0} (sJ : IsSet J) (y : J → X) (A K : Lab X) where
+  abbrev pub Left : car (A ⊕ K) → Type ℓ
+  Left w = Fiber (λ (u : car A). inl u) w
+
+  pub Left-prop : (w : car (A ⊕ K)) → IsProp (Left w)
+  Left-prop w = fib_prop (car_set (A ⊕ K)) (λ u. inl u, λ u u'. inl-injective u u') w
+
+  abbrev pub LeftMark : Type ℓ
+  LeftMark = (mk : Mark y (A ⊕ K)) × ((j : J) → Left (mk.0.0 j))
+
+  pub res-fun : LeftMark → Mark y A
+  res-fun t = ((λ j. (t.1 j).0, λ j j' q. t.0.0.1 j j' (sym (t.1 j).1 ∙ ap inl q ∙ (t.1 j').1)),
+      λ j. ap (lab (A ⊕ K)) (t.1 j).1 ∙ t.0.1 j)
+
+  pub res-inv : Mark y A → LeftMark
+  res-inv mk = (((λ j. inl (mk.0.0 j), λ j j' q. mk.0.1 j j' (inl-injective _ _ q)), mk.1),
+      λ j. (mk.0.0 j, refl))
+
+  res-rinv : (mk : Mark y A) → res-fun (res-inv mk) ≡ mk
+  unfolding res-fun res-inv
+  res-rinv mk = λ i.
+      (Σ_prop_path (λ f. Injective-prop f sJ) {u = (res-fun (res-inv mk)).0} {v = mk.0} refl i,
+        λ j. refl_∙ (mk.1 j) i)
+
+  -- Eliminate (a, inl ∘ b ≡ a) as a singleton before reading the pins.
+  res-linv' :
+      (b : J → car A) (a : J → car (A ⊕ K)) (Q : ◌≡◌ {A = J → car (A ⊕ K)} (λ j. inl (b j)) a)
+      (inj : Injective a) (p : (j : J) → lab (A ⊕ K) (a j) ≡ y j)
+      → res-inv (res-fun (((a, inj), p), λ j. (b j, λ i. Q i j)))
+        ≡ (((a, inj), p), λ j. (b j, λ i. Q i j))
+  unfolding res-fun res-inv
+  res-linv' b a Q =
+      path_j
+        (λ a' Q'.
+          (inj : Injective a') (p : (j : J) → lab (A ⊕ K) (a' j) ≡ y j)
+          → res-inv (res-fun (((a', inj), p), λ j. (b j, λ i. Q' i j)))
+            ≡ (((a', inj), p), λ j. (b j, λ i. Q' i j)))
+        (λ inj p i. (((λ j. inl (b j),
+              Injective-prop (λ j. inl (b j)) sJ
+                (res-inv (res-fun (((λ j. inl (b j), inj), p), λ j. (b j, refl)))).0.0.1 inj i),
+            λ j. refl_∙ (p j) i),
+          λ j. (b j, refl)))
+        Q
+
+  pub restrict : Iso LeftMark (Mark y A)
+  restrict = record {
+    fun = res-fun;
+    inv = res-inv;
+    rinv = res-rinv;
+    linv = λ t. res-linv' (λ j. (t.1 j).0) t.0.0.0 (λ i j. (t.1 j).1 i) t.0.0.1 t.0.1;
+  }
+
+-- ── Waiting times
+
+mod _ {ℓ} {X : Type ℓ} (d : Lab X) where
+  -- Zero on A, and k + 1 on tail block k.
+  pub wt : (A : Lab X) → car (Ln d A) → ℕ
+  wt A (inl u) = zero
+  wt A (inr p) = suc p.0
+
+  pub wt-zero : {A : Lab X} (w : car (Ln d A)) → wt A w ≤ zero → Fiber (λ (u : car A). inl u) w
+  unfolding wt
+  wt-zero (inl u) h = (u, refl)
+  wt-zero (inr p) h = elim h [ ]
+
+  wt-tail :
+      {A : Lab X} (k k' : ℕ) (b : car (B d)) → suc k' ≤ suc k → wt (A ⊕ B d) (e-tail d A k' b) ≤ k
+  unfolding wt e-tail
+  wt-tail k zero b h = zero-le
+  wt-tail k (suc k') b h = le_of_suc-le-suc h
+
+  pub wt-step :
+      {A : Lab X} (k : ℕ) (w : car (Ln d A)) → wt A w ≤ suc k → wt (A ⊕ B d) (e-fun d A w) ≤ k
+  unfolding wt e-fun
+  wt-step k (inl u) h = zero-le
+  wt-step {A = A} k (inr p) h = wt-tail {A = A} k p.0 p.1 h
+
+-- ── The chain
+
+mod _ {ℓ} {X : Type ℓ} (d : Lab X) {J : Type 0} (fJ : Finite J) (y : J → X) where
+  abbrev sJ : IsSet J
+  sJ = Finite→set fJ
+
+  abbrev M : Lab X → Type ℓ
+  M = Mark y
+
+  -- ── The marked cocone: Z_n = Σ A : C_n, M(L_n A)
+
+  abbrev pub zmap : (n : ℕ) (A : C d n) → M (Ln d A.0) → M (Ln d (A.0 ⊕ B d))
+  zmap n A w = mark_act y (Ln d A.0) (Ln d (A.0 ⊕ B d)) (shiftE d A.0) w
+
+  abbrev pub Z : SeqDiagram {ℓ + 1}
+  Z = Σdiag (Tel d) (λ n A. M (Ln d A.0)) zmap
+
+  -- Transport along the glue acts on marks by the shift.
+  glue-transport : (n : ℕ) (A : C d n) (w : M (L d (ι n A)))
+      → unfold L SeqColim-rec in transport (λ i. M (L d (glue n A i))) w ≡ zmap n A w
+  unfolding L SeqColim-rec transport
+  glue-transport n A w = mark_transport-lab_path y sJ (Ln d A.0) (Ln d (A.0 ⊕ B d)) (shiftE d A.0) w
+
+  pub marked-cocone : ((s : S d) × M (L d s)) ≃ SeqColim Z
+  unfolding L SeqColim-rec
+  marked-cocone = flattening-fam (Tel d) (λ s. M (L d s)) zmap glue-transport
+
+  -- ── Tail removal
+
+  abbrev names : (n : ℕ) (z : Z.obj n) → J → car (Ln d z.0.0)
+  names n z j = z.1.0.0 j
+
+  abbrev pub Ein : (n : ℕ) → Z.obj n → Type (ℓ + 1)
+  Ein n z = Lift {ℓ, ℓ + 1} ((j : J) → Fiber (λ (u : car z.0.0). inl u) (names n z j))
+
+  pub ein-map : (n : ℕ) (z : Z.obj n) → Ein n z → Ein (suc n) (Z.map n z)
+  unfolding mark_act shiftE e-fun
+  ein-map n z e = record { lower = λ j. (inl (e.lower j).0, ap (e-fun d z.0.0) (e.lower j).1) }
+
+  abbrev pub Z' : SeqDiagram {ℓ + 1}
+  Z' = Σorbit Z Ein ein-map
+
+  ob-prop : (k n : ℕ) (z : Z.obj n) → IsProp (Ob Z Ein ein-map n z k)
+  ob-prop zero n z = Lift-prop (Π_prop λ j. Left-prop sJ y z.0.0 (ℕ· (B d)) (names n z j))
+  ob-prop (suc k) n z = ob-prop k (suc n) (Z.map n z)
+
+  -- After k steps, with every waiting time at most k, every name is in A.
+  pt-at :
+      (k n : ℕ) (z : Z.obj n) → ((j : J) → wt d z.0.0 (names n z j) ≤ k) → Ob Z Ein ein-map n z k
+  unfolding mark_act shiftE
+  pt-at zero n z h = record { lower = λ j. wt-zero d (names n z j) (h j) }
+  pt-at (suc k) n z h = pt-at k (suc n) (Z.map n z) λ j. wt-step d k (names n z j) (h j)
+
+  orbit-contr : (n : ℕ) (z : Z.obj n) → IsContr (O Z Ein ein-map n z)
+  orbit-contr n z =
+      ∥∥₁_elim (finite_bound J fJ λ j. wt d z.0.0 (names n z j)) IsContr-prop λ Nh.
+        prop_seq_contr (Orbit Z Ein ein-map n z) (λ k. ob-prop k n z) Nh.0 (pt-at Nh.0 n z Nh.1)
+
+  pub tail-removal : SeqColim Z' ≃ SeqColim Z
+  tail-removal = (π Z Ein ein-map, orbit-comparison Z Ein ein-map orbit-contr)
+
+  -- ── Restriction to the left summand
+
+  abbrev pub inl-mark : (A : Lab X) → M A → M (A ⊕ B d)
+  inl-mark A mk = ((λ j. inl (mk.0.0 j), λ j j' p. mk.0.1 j j' (inl-injective _ _ p)), mk.1)
+
+  -- T_n = Σ A : C_n, M(A), with transition (A, a, p) ↦ (A ⊕ B, inl ∘ a, p).
+  abbrev pub T : SeqDiagram {ℓ + 1}
+  T = record { obj = λ n. (A : C d n) × M A.0; map = λ n t. (m d n t.0, inl-mark t.0.0 t.1) }
+
+  abbrev res : (A : Lab X) → Iso (LeftMark sJ y A (ℕ· (B d))) (M A)
+  res A = restrict sJ y A (ℕ· (B d))
+
+  φ-iso : (n : ℕ) → Iso (Z'.obj n) (T.obj n)
+  φ-iso n = record {
+    fun = λ w. (w.0.0, (res w.0.0.0).fun (w.0.1, w.1.lower));
+    inv = λ t. ((t.0, ((res t.0.0).inv t.1).0), record { lower = ((res t.0.0).inv t.1).1 });
+    rinv = λ t i. (t.0, (res t.0.0).rinv t.1 i);
+    linv = λ w i. ((w.0.0, ((res w.0.0.0).linv (w.0.1, w.1.lower) i).0),
+        record { lower = ((res w.0.0.0).linv (w.0.1, w.1.lower) i).1 });
+  }
+
+  -- The pins agree by induction on the left-name equation.
+  pin-sq :
+      (A : Lab X) {u : car A} {w : car (Ln d A)} (q : ◌≡◌ {A = car (Ln d A)} (inl u) w) {x : X}
+      (p : lab (Ln d A) w ≡ x)
+      → unfold e-fun in
+        ap (lab (Ln d (A ⊕ B d))) (ap (e-fun d A) q) ∙ (e-lab d A w ∙ p) ≡ ap (lab (Ln d A)) q ∙ p
+  unfolding shiftE e-lab e-fun
+  pin-sq A {u = u} q {x = x} p =
+      path_j
+        (λ w' q'.
+          (p' : lab (Ln d A) w' ≡ x)
+          → ap (lab (Ln d (A ⊕ B d))) (ap (e-fun d A) q') ∙ (e-lab d A w' ∙ p')
+            ≡ ap (lab (Ln d A)) q' ∙ p')
+        (λ p'. ap (λ t. refl ∙ t) (refl_∙ p')) q p
+
+  φ-sq : (n : ℕ) (w : Z'.obj n) → T.map n ((φ-iso n).fun w) ≡ (φ-iso (suc n)).fun (Z'.map n w)
+  unfolding res-fun mark_act ein-map shiftE e-fun φ-iso restrict
+  φ-sq n w = λ i. (m d n w.0.0,
+      ((λ j. inl (w.1.lower j).0,
+        Injective-prop {I = car (w.0.0.0 ⊕ B d)} (λ j. inl (w.1.lower j).0) sJ
+          (T.map n ((φ-iso n).fun w)).1.0.1 ((φ-iso (suc n)).fun (Z'.map n w)).1.0.1 i),
+      λ j. sym (pin-sq w.0.0.0 (w.1.lower j).1 (w.0.1.1 j)) i))
+
+  pub restriction : SeqColim Z' ≃ SeqColim T
+  restriction = SeqColim-equiv {D = Z'} {E = T} (λ n. iso_to_equiv (φ-iso n)) φ-sq
+
+  -- ── Deletion and insertion
+
+  mod _ (dD : Discrete (car d)) (surj : IsSurj (lab d)) where
+    abbrev Jy : Lab X
+    Jy = lab_of sJ y
+
+    pub ins-inj : (A : Lab X) → Injective (ins A sJ y)
+    ins-inj A j j' p = ap (λ w. elim w [ inl u ↦ j | inr l ↦ l.lower ]) p
+
+    -- del(A, a, p) = R(A, a).
+    abbrev pub del : (n : ℕ) → T.obj n → C d n
+    del n t = (R t.0.0 t.1.0.0, del-mem d dD fJ n t.0 t.1.0)
+
+    -- ins(A) = (A ⊕ J_y, inr, λ j. refl).
+    abbrev pub insert : (n : ℕ) → C d n → T.obj n
+    insert n A = ((A.0 ⊕ Jy, ins-mem d dD surj fJ y n A), ((ins A.0 sJ y, ins-inj A.0), λ j. refl))
+
+    pub del-insert : (n : ℕ) (A : C d n) → del n (insert n A) ≡ A
+    del-insert n A =
+        Σ_prop_path (λ Z. ∥∥₁_prop)
+          (lab_path (R (A.0 ⊕ Jy) (ins A.0 sJ y)) A.0 (R-inserted A.0 sJ y))
+
+    -- The splitting of a marked stage.
+    abbrev σt : (n : ℕ) (t : T.obj n) → LabEquiv (R t.0.0 t.1.0.0 ⊕ Jy) t.0.0
+    σt n t = σ t.0.0 sJ y t.1.0 t.1.1 (finite_dec_fib (C-discrete d dD n t.0) J fJ t.1.0)
+
+    abbrev base-path : (n : ℕ) (t : T.obj n) → (insert n (del n t)).0 ≡ t.0
+    base-path n t = Σ_prop_path (λ Z. ∥∥₁_prop) (lab_path (R t.0.0 t.1.0.0 ⊕ Jy) t.0.0 (σt n t))
+
+    -- Transport along σ recovers the pins even for higher X.
+    pub insert-del : (n : ℕ) (t : T.obj n) → insert n (del n t) ≡ t
+    insert-del n t = λ i. (base-path n t i,
+        to_path_p (λ k. M (base-path n t k).0) {a = (insert n (del n t)).1} {b = t.1}
+          (mark_transport-lab_path y sJ (R t.0.0 t.1.0.0 ⊕ Jy) t.0.0 (σt n t) (insert n (del n t)).1
+            ∙ σ-mark t.0.0 sJ y t.1.0 t.1.1 (finite_dec_fib (C-discrete d dD n t.0) J fJ t.1.0)
+                (ins-inj (R t.0.0 t.1.0.0)))
+          i)
+
+    -- The square del_{n+1}(v_n(A, a, p)) = m(del_n(A, a, p)), as R(A, a) ⊕ B ≃ R(A ⊕ B, inl ∘ a).
+    del-sq : (n : ℕ) (t : T.obj n) → m d n (del n t) ≡ del (suc n) (T.map n t)
+    del-sq n t =
+        Σ_prop_path (λ Z. ∥∥₁_prop)
+          (lab_path (R t.0.0 t.1.0.0 ⊕ B d) (R (t.0.0 ⊕ B d) λ j. inl (t.1.0.0 j))
+            (R-sum t.0.0 (B d) t.1.0.0))
+
+    pub deletion : SeqColim T ≃ S d
+    deletion =
+        SeqColim-equiv {D = T} {E = Tel d}
+          (λ n.
+            iso_to_equiv
+              record { fun = del n; inv = insert n; rinv = del-insert n; linv = insert-del n })
+          del-sq
+
+    -- The block placement theorem.
+    pub placement : ((s : S d) × Mark y (L d s)) ≃ S d
+    placement =
+        comp_equiv marked-cocone
+          (comp_equiv (inv_equiv tail-removal) (comp_equiv restriction deletion))

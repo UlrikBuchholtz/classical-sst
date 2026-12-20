@@ -1,0 +1,91 @@
+-- sst.Cat.FirstReads — compare the universe read with the initial
+-- display slot, including transport along the projected fibre path.
+from sst.Cat.DisplayElements use Elements, Row, coordinates, old, point, previous
+from sst.Cat.DisplayMasks use Addr, G, display-vertex, here, older, v, vertices, witness
+from sst.Cat.DisplayProjection use Comparison, Object, view
+from sst.Cat.DisplayRows use drop-base, drop-display
+from sst.Cat.DisplaySlots use indexed
+from sst.Cat.DisplaySmall use initial-at
+from sst.Cat.Displayed use le-prop, parity
+from sst.Cat.Simplices use D₁, lift₁, skel, up
+from sst.Cat.Universe use Cc, along-skel, law, le-true, l₀, mask, read₀, up', v₀, 𝔾
+from sst.Comparison.Equivs use subst_equiv, Σ_over
+from sst.Placement.Iteration use run
+from sst.Placement.Refinement use double
+from sst.Placement.Step use advance, assembled
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use start, start_of
+from sst.Tags.Columns use ◌∘◌
+from std.Bool use true
+from std.Equiv use comp_iso, Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.Logic use Lift
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, from_path_p, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  mod _ (q : ℕ) (x : Addr q) where
+    -- Cc and the read generalised to an arbitrary retained address.
+    unfoldable C : Row op q x → Type (ℓ + 1)
+    unfolding run start_of start advance assembled
+    C b =
+        (D₁ op (𝔾 op) (law op) (double q) (point op q)).1
+          λ t. (skel op (𝔾 op) (law op) (double q) (point op q) (double x.i) b).0 (v₀ _ ∘ t)
+
+    unfoldable l : (𝔾 op).T zero (suc (up' op (suc (double x.i)) (double q)))
+    unfolding up run
+    l = ((lift₁ op (𝔾 op) (law op) (double q) (v op q x.i)).0 ∘ v₀ _,
+        le-true (up' op (suc (double x.i)) (double q)) (witness op q x.i))
+
+    unfoldable r : (b : Row op q x) → Elements op q x b → C b
+    unfolding run start_of start advance assembled C l
+    r b z = subst C z.1 (
+        along-skel op (double q) (point op q)
+          (λ y. (D₁ op (𝔾 op) (law op) (double q) (point op q)).1 λ t. y.0 (v₀ _ ∘ t)) (v op q x.i)
+          z.0 ((skel op (𝔾 op) (law op) (double q) (point op q) (suc (double x.i)) z.0).1 l))
+
+  drop-read : (q : ℕ) (x : Addr (suc q)) (b : Row op (suc q) x) (z : Elements op (suc q) x b)
+      → unfold run point advance assembled D₁ skel up C in
+        r (suc q) x b z ≡ r q (older x) (old op q x b) (previous op q x b z)
+  unfolding run point advance assembled D₁ skel up along-skel lift₁ witness mask coordinates indexed
+      r C l start_of start drop-base drop-display comp_iso Σ_over Σ_cong_equiv_fst Σ_cong_equiv_snd
+  drop-read q x b z = refl
+
+  mod _ (x : Addr zero) (b : Row op zero x) where
+    abbrev V : (G op zero).P (double x.i) → Type (ℓ + 1)
+    unfolding run point start_of start advance assembled
+    V t = Lift {ℓ, ℓ + 1} (b.0 t)
+
+    e₀ : C zero x b ≃ Object op zero x b
+    unfolding run point start_of start advance assembled C D₁ skel up
+    e₀ = subst_equiv V (sym (vertices op x).1)
+
+    -- Move the base and display masks together. At every intermediate
+    -- vertex the element is transported along the same projected path.
+    at-zero : (z : Elements op zero x b) → e₀.0 (r zero x b z) ≡ view op zero x b z
+    unfolding run point start_of start advance assembled C r l D₁ skel up along-skel lift₁
+        display-vertex comp_iso e₀ subst_equiv
+    at-zero z =
+        let t = v₀ x.m in
+        let p = sym (vertices op x).1 in
+        let h =
+          le-prop true (parity (suc (double x.i))) (l zero x).1 ((display-vertex op x).0 t).1 in
+        from_path_p (λ i. V (p i))
+          (λ i.
+            subst (λ y. Lift {ℓ, ℓ + 1} (y (p i))) (λ j. (z.1 j).0)
+              (z.0.1 ((v op zero x.i).0 ∘ p i, h i)))
+        ∙ sym (initial-at op x b z t)
+
+  project-read : (q : ℕ) (x : Addr q) (b : Row op q x)
+      → (e : C q x b ≃ Object op q x b) × ((z : Elements op q x b)
+          → e.0 (r q x b z) ≡ view op q x b z)
+  unfolding run point advance assembled D₁ skel up C
+  project-read zero x b = (e₀ x b, at-zero x b)
+  project-read (suc q) x b =
+      let f = project-read q (older x) (old op q x b) in
+      (f.0, λ z. ap f.0.0 (drop-read q x b z) ∙ f.1 (previous op q x b z))
+
+  -- The read built into 𝒰fam is evaluation at vertex zero after
+  -- iterating previous, up to a change of the target type alone.
+  pub comparison : Comparison op
+  unfolding run start_of start advance assembled Cc C read₀ r l₀ l
+  comparison q b = project-read q (here q) b

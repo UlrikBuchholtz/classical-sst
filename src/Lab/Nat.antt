@@ -1,0 +1,103 @@
+-- sst.Lab.Nat — the bijections on ℕ behind the labelled bijections ν and π:
+-- parity ℕ ⊎ ℕ ≃ ℕ and the Cantor
+-- pairing ℕ × ℕ ≃ ℕ. Unary ℕ (std.Nat), where both inverses are structural
+-- recursions: one parity step, or one step along the diagonals.
+
+from std.Equiv use iso_to_equiv, ◌≃◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use suc, suc-add, suc-ne-zero, suc_inj, zero, zero-add, ℕ, ◌+◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ── Parity
+
+pub double : ℕ → ℕ
+double zero = zero
+double (suc n) = suc (suc (double n))
+
+pub par : ℕ ⊎ ℕ → ℕ
+unfolding double
+par (inl n) = double n
+par (inr n) = suc (double n)
+
+-- One step up in ℕ ⊎ ℕ, read through par.
+step : ℕ ⊎ ℕ → ℕ ⊎ ℕ
+step (inl k) = inr k
+step (inr k) = inl (suc k)
+
+pub unpar : ℕ → ℕ ⊎ ℕ
+unfolding step
+unpar zero = inl zero
+unpar (suc n) = step (unpar n)
+
+par-step : (x : ℕ ⊎ ℕ) → par (step x) ≡ suc (par x)
+unfolding par step double
+par-step (inl k) = refl
+par-step (inr k) = refl
+
+pub par-unpar : (n : ℕ) → par (unpar n) ≡ n
+unfolding unpar par
+par-unpar zero = refl
+par-unpar (suc n) = par-step (unpar n) ∙ ap suc (par-unpar n)
+
+unpar-double : (n : ℕ) → unpar (double n) ≡ inl n
+unfolding unpar double step
+unpar-double zero = refl
+unpar-double (suc n) = ap (λ x. step (step x)) (unpar-double n)
+
+pub unpar-par : (x : ℕ ⊎ ℕ) → unpar (par x) ≡ x
+unfolding par unpar
+unpar-par (inl n) = unpar-double n
+unpar-par (inr n) = ap step (unpar-double n)
+
+pub parity : (ℕ ⊎ ℕ) ≃ ℕ
+parity = iso_to_equiv record { fun = par; inv = unpar; rinv = par-unpar; linv = unpar-par }
+
+-- ── Cantor pairing: (m, n) lies on the diagonal m + n, at position m.
+
+tri : ℕ → ℕ
+tri zero = zero
+tri (suc s) = suc (tri s + s)
+
+pub pair : ℕ × ℕ → ℕ
+pair p = tri (p.0 + p.1) + p.0
+
+-- The next point along the diagonals.
+next' : ℕ → ℕ → ℕ × ℕ
+next' m zero = (zero, suc m)
+next' m (suc n) = (suc m, n)
+
+next : ℕ × ℕ → ℕ × ℕ
+next p = next' p.0 p.1
+
+pair-next' : (m n : ℕ) → pair (next' m n) ≡ suc (pair (m, n))
+unfolding pair next' tri
+pair-next' m zero = ap (λ s. suc (tri s + s)) (zero-add m)
+pair-next' m (suc n) = ap (λ s. suc (tri s + m)) (suc-add m n)
+
+pub unpair : ℕ → ℕ × ℕ
+unfolding next
+unpair zero = (zero, zero)
+unpair (suc k) = next (unpair k)
+
+pub pair-unpair : (k : ℕ) → pair (unpair k) ≡ k
+unfolding unpair next pair tri
+pair-unpair zero = refl
+pair-unpair (suc k) = pair-next' (unpair k).0 (unpair k).1 ∙ ap suc (pair-unpair k)
+
+-- Points of value k: by induction on k, each nonzero point being a next.
+unpair-pair' : (k m n : ℕ) → pair (m, n) ≡ k → unpair k ≡ (m, n)
+unfolding unpair next pair tri next'
+unpair-pair' zero zero zero e = refl
+unpair-pair' zero zero (suc n) e = absurd (suc-ne-zero _ e)
+unpair-pair' zero (suc m) n e = absurd (suc-ne-zero _ e)
+unpair-pair' (suc k) zero zero e = absurd (suc-ne-zero _ (sym e))
+unpair-pair' (suc k) zero (suc n) e =
+    ap next (unpair-pair' k n zero (suc_inj (sym (pair-next' n zero) ∙ e)))
+unpair-pair' (suc k) (suc m) n e =
+    ap next (unpair-pair' k m (suc n) (suc_inj (sym (pair-next' m (suc n)) ∙ e)))
+
+pub unpair-pair : (p : ℕ × ℕ) → unpair (pair p) ≡ p
+unpair-pair p = unpair-pair' (pair p) p.0 p.1 refl
+
+pub pairing : (ℕ × ℕ) ≃ ℕ
+pairing = iso_to_equiv record { fun = pair; inv = unpair; rinv = pair-unpair; linv = unpair-pair }

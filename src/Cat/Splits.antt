@@ -1,0 +1,316 @@
+-- sst.Cat.Splits — splitting tags at the first vertex for the nerve.
+--
+-- A tag of shape k+1 either contains vertex 0, and is then `cons0 l` for a
+-- tag l of shape k, or it misses vertex 0, and is then `δ₀ k ∘ l`. The map
+-- [cons0 | δ₀ k ∘ −] is an isomorphism (`tag-split`), and so is
+-- [ν₀ k | δ₀ k ∘ −] on vertices (`vertex-split`). `cons0` is a literal
+-- record, so its composites with the literal faces of an edge and of a
+-- triangle are again cons0 or δ₀-composites by conversion (`cons0-…`): the
+-- nerve's families evaluated at split tags need no transport.
+
+from sst.Cat.Segal use δ₀, ε₀₁, ν₀, ν₁
+from sst.Tags.Columns use Bits, Checks, Column, Row, Tag, Test, edge02, id, ◌∘◌
+from sst.Tags.Fin use Ix, both, first, next, split
+from sst.Tags.Finite use
+    by-read, coordinate, direct-write, get, locate, projection, read, read-write
+from sst.Tags.Order use Lex, branches, done, lists, point, skip, strict as lex-strict, take
+from sst.Tags.Sections use projections, sections
+from std.Bool use false, true, ◌&&◌
+from std.Equiv use Iso, comp_iso, inv_iso
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use le_of_suc-le-suc, not-suc-le-zero, suc, suc-le-suc, zero, zero-le, ℕ, ◌≤◌
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+-- ── Rows through a tag
+--
+-- A tag carries the checks of its columns. To carry a row (the tests of
+-- one fixed column c against all others) as well, run the tag on the test
+-- `mark R c`, whose diagonal also asks for the row test against c.
+
+abbrev pub mark : Test → Column → Test
+mark R c true d d' = R true d d' && R false c d
+mark R c false d d' = R false d d'
+
+pub rowmark :
+    (k : ℕ) (R : Test) (c d : Column) (y : ℕ → Bits k) → Row k R d y → Row k (mark R c) d y
+rowmark zero R c d y r = r
+rowmark (suc k) R c d y r = (r.0, rowmark k R c d (λ a. (y a).1) r.1)
+
+pub combine : (k : ℕ) (R : Test) (c : Column) (y : ℕ → Bits k)
+    → Row k R c y
+    → Checks k R y
+    → Checks k (mark R c) y
+unfolding rowmark
+combine zero R c y r h = both (R true y y) (R false c y) h r
+combine (suc k) R c y r h =
+    (both (R true (λ a. (y a).0) λ a. (y a).0) (R false c λ a. (y a).0) h.0 r.0,
+      rowmark k R c (λ a. (y a).0) (λ a. (y a).1) h.1, combine k R c (λ a. (y a).1) r.1 h.2)
+
+abbrev pub extract :
+    (R : Test) (c : Column) (p : ℕ) (z : ℕ → Bits p) → Checks p (mark R c) z → Row p R c z
+extract R c zero z H = (split (R true z z) (R false c z) H).1
+extract R c (suc p) z H =
+    ((split (R true (λ a. (z a).0) λ a. (z a).0) (R false c λ a. (z a).0) H.0).1,
+      extract R c p (λ a. (z a).1) H.2)
+
+-- ── cons0: put vertex 0 in front
+
+abbrev pub cons0 : {p k : ℕ} → Tag p k → Tag (suc p) (suc k)
+cons0 {p} {k} l = record {
+  bits = λ v. (v.0, l.bits v.1);
+  tests = λ R x h. (h.0,
+      extract R (λ a. (x a).0) p (λ a. l.bits (x a).1)
+        (l.tests (mark R λ a. (x a).0) (λ a. (x a).1)
+          (combine k R (λ a. (x a).0) (λ a. (x a).1) h.1 h.2)),
+      l.tests R (λ a. (x a).1) h.2);
+}
+
+-- Omit vertex 0 (δ₀ k is dz (suc k), and ν₁ is dz 0, by conversion).
+abbrev pub dz : (k : ℕ) → Tag k (suc k)
+dz k = record { bits = λ v. v.1; tests = λ R x h. h.2 }
+
+pub dz-δ₀ : (k : ℕ) → (dz (suc k) ≡ δ₀ k) × (dz zero ≡ ν₁)
+dz-δ₀ k = (refl, refl)
+
+-- The literal vertices and edges of an edge and of a triangle.
+abbrev pub v₀ : Tag zero (suc zero)
+v₀ = ν₀ zero
+
+abbrev pub e01 : Tag (suc zero) (suc (suc zero))
+e01 = ε₀₁ zero
+
+abbrev pub e12 : Tag (suc zero) (suc (suc zero))
+e12 = dz (suc zero)
+
+abbrev pub e02 : Tag (suc zero) (suc (suc zero))
+e02 = edge02
+
+-- Composites, by conversion.
+pub cons0-v₀ : {k : ℕ} (w : Tag zero k) → cons0 w ∘ v₀ ≡ ν₀ k
+cons0-v₀ w = refl
+
+pub cons0-ν₁ : {k : ℕ} (w : Tag zero k) → cons0 w ∘ ν₁ ≡ dz k ∘ w
+cons0-ν₁ w = refl
+
+pub cons0-e01 : {k : ℕ} (l : Tag (suc zero) k) → cons0 l ∘ e01 ≡ cons0 (l ∘ v₀)
+cons0-e01 l = refl
+
+pub cons0-e12 : {k : ℕ} (l : Tag (suc zero) k) → cons0 l ∘ e12 ≡ dz k ∘ l
+cons0-e12 l = refl
+
+pub cons0-e02 : {k : ℕ} (l : Tag (suc zero) k) → cons0 l ∘ e02 ≡ cons0 (l ∘ ν₁)
+cons0-e02 l = refl
+
+-- The faces of a triangle, at its vertices.
+pub triangle-vertices : (e12 ∘ v₀ ≡ e01 ∘ ν₁) × (e01 ∘ v₀ ≡ e02 ∘ v₀) × (e12 ∘ ν₁ ≡ e02 ∘ ν₁)
+triangle-vertices = (refl, refl, refl)
+
+-- ── Reading split tags
+
+-- A tag reads i as j if its i-th output coordinate is the j-th input one.
+pub read-at : {p t : ℕ} (u : Tag p t) (i : Ix p) (j : Ix t)
+    → ((v : Bits t) → get p i (u.bits v) ≡ get t j v)
+    → read u i ≡ j
+read-at {p} {t} u i j h =
+    sym (projection t (read u i))
+    ∙ ap (locate t) (fun_ext λ v. sym (coordinate u i v) ∙ h v)
+    ∙ projection t j
+
+pub read-cons0-first : {p k : ℕ} (l : Tag p k) → read (cons0 l) first ≡ first
+read-cons0-first l = read-at (cons0 l) first first λ v. refl
+
+pub read-cons0-next : {p k : ℕ} (l : Tag p k) (i : Ix p) → read (cons0 l) (next i) ≡ next (read l i)
+read-cons0-next l i = read-at (cons0 l) (next i) (next (read l i)) λ v. coordinate l i v.1
+
+pub read-dz : {p k : ℕ} (l : Tag p k) (i : Ix p) → read (dz k ∘ l) i ≡ next (read l i)
+read-dz {k = k} l i = read-at (dz k ∘ l) i (next (read l i)) λ v. coordinate l i v.1
+
+pub read-ν₀ : (k : ℕ) → read (ν₀ k) first ≡ first
+read-ν₀ k = read-at (ν₀ k) first first λ v. refl
+
+-- Tags as lexicographic lists (Tags.Order).
+abbrev pub TL : (p t : ℕ) → Iso (Lex (suc p) (suc t)) (Tag p t)
+TL p t = comp_iso (lists (suc p) (suc t)) (projections p t)
+
+pub read-TL : {p t : ℕ} (l : Lex (suc p) (suc t)) (i : Ix p) → read ((TL p t).fun l) i ≡ point l i
+unfolding comp_iso lists
+read-TL {p} {t} l i =
+    ap (λ u. read u i) (direct-write (point l) (lex-strict l))
+    ∙ ap (λ g. g i) (read-write (point l) (lex-strict l))
+
+-- ── The splits as isomorphisms
+
+pub sum-iso {ℓ ℓ' κ κ'} : {A : Type ℓ} {A' : Type ℓ'} {B : Type κ} {B' : Type κ'}
+    → Iso A A'
+    → Iso B B'
+    → Iso (A ⊎ B) (A' ⊎ B')
+sum-iso {A = A} {A' = A'} {B = B} {B' = B'} I J = record { fun = f; inv = g; rinv = r; linv = s }
+  where
+    f : A ⊎ B → A' ⊎ B'
+    f (inl a) = inl (I.fun a)
+    f (inr b) = inr (J.fun b)
+
+    g : A' ⊎ B' → A ⊎ B
+    g (inl a) = inl (I.inv a)
+    g (inr b) = inr (J.inv b)
+
+    r : (y : A' ⊎ B') → f (g y) ≡ y
+    r (inl a) = ap inl (I.rinv a)
+    r (inr b) = ap inr (J.rinv b)
+
+    s : (x : A ⊎ B) → g (f x) ≡ x
+    s (inl a) = ap inl (I.linv a)
+    s (inr b) = ap inr (J.linv b)
+
+-- An isomorphism whose function is replaced by a homotopic one.
+abbrev pub iso-htpy {ℓ ℓ'} :
+    {A : Type ℓ} {B : Type ℓ'} (I : Iso A B) (f : A → B) → ((a : A) → f a ≡ I.fun a) → Iso A B
+iso-htpy I f h = record {
+  fun = f;
+  inv = I.inv;
+  rinv = λ b. h (I.inv b) ∙ I.rinv b;
+  linv = λ a. ap I.inv (h a) ∙ I.linv a;
+}
+
+abbrev pub tag-fun : (p k : ℕ) → Tag p k ⊎ Tag (suc p) k → Tag (suc p) (suc k)
+tag-fun p k (inl w) = cons0 w
+tag-fun p k (inr l) = dz k ∘ l
+
+abbrev pub vertex-fun : (k : ℕ) → Unit {0} ⊎ Tag zero k → Tag zero (suc k)
+vertex-fun k (inl u) = ν₀ k
+vertex-fun k (inr w) = dz k ∘ w
+
+pub tag-lex : (p k : ℕ) → Iso (Tag p k ⊎ Tag (suc p) k) (Tag (suc p) (suc k))
+tag-lex p k =
+    comp_iso (sum-iso (inv_iso (TL p k)) (inv_iso (TL (suc p) k)))
+      (comp_iso branches (TL (suc p) (suc k)))
+
+lex-zero : {n : ℕ} (l : Lex zero n) → done ≡ l
+lex-zero done = refl
+
+pub unit-lex : (n : ℕ) → Iso (Unit {0}) (Lex zero n)
+unit-lex n = record { fun = λ u. done; inv = λ l. tt; rinv = lex-zero; linv = λ u. refl }
+
+pub vertex-lex : (k : ℕ) → Iso (Unit {0} ⊎ Tag zero k) (Tag zero (suc k))
+vertex-lex k =
+    comp_iso (sum-iso (unit-lex (suc k)) (inv_iso (TL zero k)))
+      (comp_iso branches (TL zero (suc k)))
+
+-- point of the list of a tag is its reading.
+pub point-inv : {p t : ℕ} (u : Tag p t) (i : Ix p) → point ((TL p t).inv u) i ≡ read u i
+point-inv {p} {t} u i = sym (read-TL ((TL p t).inv u) i) ∙ ap (λ w. read w i) ((TL p t).rinv u)
+
+pub tag-htpy : (p k : ℕ) (x : Tag p k ⊎ Tag (suc p) k) → tag-fun p k x ≡ (tag-lex p k).fun x
+unfolding comp_iso sum-iso tag-lex lists
+tag-htpy p k (inl w) = by-read _ _ go
+  where
+    go : (i : Ix (suc p)) → read (cons0 w) i ≡ read ((tag-lex p k).fun (inl w)) i
+    go first = read-cons0-first w ∙ sym (read-TL (take ((TL p k).inv w)) first)
+    go (next i) =
+        read-cons0-next w i
+        ∙ ap next (sym (point-inv w i))
+        ∙ sym (read-TL (take ((TL p k).inv w)) (next i))
+tag-htpy p k (inr l) =
+    by-read _ _ λ i.
+      read-dz l i ∙ ap next (sym (point-inv l i)) ∙ sym (read-TL (skip ((TL (suc p) k).inv l)) i)
+
+pub vertex-htpy : (k : ℕ) (x : Unit {0} ⊎ Tag zero k) → vertex-fun k x ≡ (vertex-lex k).fun x
+unfolding comp_iso sum-iso vertex-lex lists
+vertex-htpy k (inl u) = by-read _ _ go
+  where
+    go : (i : Ix zero) → read (ν₀ k) i ≡ read ((vertex-lex k).fun (inl u)) i
+    go first = read-ν₀ k ∙ sym (read-TL (take done) first)
+    go (next i) = elim i [ ]
+vertex-htpy k (inr w) =
+    by-read _ _
+      λ i. read-dz w i ∙ ap next (sym (point-inv w i)) ∙ sym (read-TL (skip ((TL zero k).inv w)) i)
+
+-- [cons0 | dz k ∘ −] and [ν₀ k | dz k ∘ −] are isomorphisms.
+abbrev pub tag-split : (p k : ℕ) → Iso (Tag p k ⊎ Tag (suc p) k) (Tag (suc p) (suc k))
+tag-split p k = iso-htpy (tag-lex p k) (tag-fun p k) (tag-htpy p k)
+
+abbrev pub vertex-split : (k : ℕ) → Iso (Unit {0} ⊎ Tag zero k) (Tag zero (suc k))
+vertex-split k = iso-htpy (vertex-lex k) (vertex-fun k) (vertex-htpy k)
+
+-- ── Sections over split tags
+
+abbrev pub Π-sum {ℓ ℓ' κ} : {A : Type ℓ} {B : Type ℓ'} (P : A ⊎ B → Type κ)
+    → Iso ((x : A ⊎ B) → P x) (((a : A) → P (inl a)) × ((b : B) → P (inr b)))
+Π-sum {A = A} {B = B} P = record {
+  fun = λ g. (λ a. g (inl a), λ b. g (inr b));
+  inv = λ h. back h;
+  rinv = λ h. refl;
+  linv = λ g. fun_ext (η g);
+}
+  where
+    back : (((a : A) → P (inl a)) × ((b : B) → P (inr b))) → (x : A ⊎ B) → P x
+    back h (inl a) = h.0 a
+    back h (inr b) = h.1 b
+
+    η : (g : (x : A ⊎ B) → P x) (x : A ⊎ B) → back (λ a. g (inl a), λ b. g (inr b)) x ≡ g x
+    η g (inl a) = refl
+    η g (inr b) = refl
+
+abbrev pub restrict-tag {ℓ} : (p k : ℕ) (D : Tag (suc p) (suc k) → Type ℓ)
+    → Iso
+        ((c : Tag (suc p) (suc k)) → D c)
+        (((w : Tag p k) → D (cons0 w)) × ((l : Tag (suc p) k) → D (dz k ∘ l)))
+restrict-tag p k D = comp_iso (sections (tag-split p k) D) (Π-sum λ x. D (tag-fun p k x))
+
+abbrev pub restrict-vertex {ℓ} : (k : ℕ) (D : Tag zero (suc k) → Type ℓ)
+    → Iso ((c : Tag zero (suc k)) → D c) (D (ν₀ k) × ((w : Tag zero k) → D (dz k ∘ w)))
+restrict-vertex k D =
+    comp_iso (comp_iso (sections (vertex-split k) D) (Π-sum λ x. D (vertex-fun k x))) (record {
+      fun = λ h. (h.0 tt, h.1);
+      inv = λ h. (λ u. h.0, h.1);
+      rinv = λ h. refl;
+      linv = λ h. refl;
+    })
+
+pub restrict-tag-fun {ℓ} :
+    (p k : ℕ) (D : Tag (suc p) (suc k) → Type ℓ) (g : (c : Tag (suc p) (suc k)) → D c)
+    → unfold comp_iso in (restrict-tag p k D).fun g ≡ (λ w. g (cons0 w), λ l. g (dz k ∘ l))
+unfolding comp_iso
+restrict-tag-fun p k D g = refl
+
+pub restrict-vertex-fun {ℓ} :
+    (k : ℕ) (D : Tag zero (suc k) → Type ℓ) (g : (c : Tag zero (suc k)) → D c)
+    → unfold comp_iso in (restrict-vertex k D).fun g ≡ (g (ν₀ k), λ w. g (dz k ∘ w))
+unfolding comp_iso
+restrict-vertex-fun k D g = refl
+
+-- ── Diagonal tags
+
+lex-le : {m n : ℕ} → Lex m n → m ≤ n
+lex-le done = zero-le
+lex-le (take l) = suc-le-suc (lex-le l)
+lex-le (skip l) = le-suc (lex-le l)
+  where
+    le-suc : {a b : ℕ} → a ≤ b → a ≤ suc b
+    le-suc zero-le = zero-le
+    le-suc (suc-le-suc h) = suc-le-suc (le-suc h)
+
+not-suc-le : (m : ℕ) → suc m ≤ m → ⊥
+not-suc-le zero h = not-suc-le-zero h
+not-suc-le (suc m) h = not-suc-le m (le_of_suc-le-suc h)
+
+lex-diag : {m : ℕ} (l l' : Lex m m) → l ≡ l'
+lex-diag done done = refl
+lex-diag (take l) (take l') = ap take (lex-diag l l')
+lex-diag {m = suc m} (take l) (skip l') = absurd (not-suc-le m (lex-le l'))
+lex-diag {m = suc m} (skip l) l' = absurd (not-suc-le m (lex-le l))
+
+-- A tag of shape p in shape p is the identity.
+pub tag-diag : (p : ℕ) (t : Tag p p) → id ≡ t
+tag-diag p t =
+    sym ((TL p p).rinv id)
+    ∙ ap (TL p p).fun (lex-diag ((TL p p).inv id) ((TL p p).inv t))
+    ∙ (TL p p).rinv t
+
+-- There is no tag of shape p+1 in shape p.
+pub tag-over : (p : ℕ) → Tag (suc p) p → ⊥
+tag-over p t = not-suc-le (suc p) (lex-le ((TL (suc p) p).inv t))
+
+-- A tag of shape p in shape t has p ≤ t.
+pub tag-le : (p t : ℕ) → Tag p t → p ≤ t
+tag-le p t s = le_of_suc-le-suc (lex-le ((TL p t).inv s))

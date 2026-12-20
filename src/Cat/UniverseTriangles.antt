@@ -1,0 +1,369 @@
+-- sst.Cat.UniverseTriangles — the triangles of 𝒰.
+-- `model` computes the functional families on triples with three graph
+-- witnesses. `elements` puts the boundary elements in those coordinates,
+-- and `first-read` identifies their projection to vertex 0. `triangles`
+-- then compares the actual fibres of tri-boundary with Fun₂ for any op.
+
+from sst.Cat.DisplayRows use drop-base, drop-display
+from sst.Cat.Level2 use equiv-contr⁻
+from sst.Cat.NerveCore use proj-equiv
+from sst.Cat.Simplices use D₁, L, R, skel
+from sst.Cat.Splits use e01, e02, e12
+from sst.Cat.Universe use
+    Cc, Lb, TriBase, TriBoundary, at-refl, fiber-fst, law, mask, path-fst-equiv, read-triangle,
+    read₀, tb, tri-reduce, universe, v₀, 𝒰₂, 𝔾
+from sst.Cat.UniverseProps use
+    Fun₁, Fun₂, Triangles, contr-families-along, edge-equiv, fiber-over, functional-families,
+    lift-equiv, singl-contr, t₁, w₁
+from sst.Cat.UniverseSlots use Row, Slot, base, ordered-map, rows, slot-graph, vertical
+from sst.Comparison.Equivs use subst_equiv, ×_equiv, Π_equiv, Σ_over
+from sst.Comparison.Faces use edge-values, triangle-vertices, vertices₁
+from sst.Placement.Iteration use run
+from sst.Placement.Supply use Operation
+from sst.Tags.Columns use Tag
+from sst.Tags.Fin use Ix, first, next
+from sst.Tags.Finite use by-read, read, reading
+from sst.Tags.Tuples use ordered, ordering, tag
+from std.Bool use Bool-set, false, false≢true, true
+from std.Equiv use
+    Fiber, IsEquiv, comp_equiv, comp_iso, fun_ext_equiv, inv_equiv, iso_to_equiv, Π_contr,
+    Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.Logic use Lift
+from std.Path use
+    Path, ap, fun_ext, path_j, refl, subst, subst_refl, subst⁻¹, subst⁻¹_refl, sym, ◌∙◌, ◌≡◌
+
+abbrev V : Type 0
+V = Tag 0 2
+
+abbrev E : Type 0
+E = Tag 1 2
+
+abbrev El {ℓ} : Type ℓ → Type (ℓ + 1)
+El A = Lift {ℓ, ℓ + 1} A
+
+abbrev Displays {ℓ} : (V → Type ℓ) → Type (ℓ + 1)
+Displays y = (s : V × (true ≡ true)) → El (y s.0)
+
+abbrev Empty {ℓ} : (V → Type ℓ) → Type (ℓ + 1)
+Empty y = (s : V × (false ≡ true)) → El (y s.0)
+
+first-vertex : unfold ordering in v₀ 2 ≡ tag first
+unfolding ordering reading
+first-vertex = by-read _ _ go
+  where
+    go : (j : Ix 0) → unfold ordering in read (v₀ 2) j ≡ read (tag {p = 0} {t = 2} first) j
+    go first = refl
+    go (next x) = elim x [ ]
+
+abbrev Triple {ℓ} : Type ℓ → Type ℓ → Type ℓ → Type (ℓ + 1)
+Triple A B C = El A × (El B × El C)
+
+abbrev Graphs {ℓ} : {A B C : Type ℓ} → (A → B) → (A → C) → (B → C) → Triple A B C → Type ℓ
+Graphs f h g u =
+    (f u.0.lower ≡ u.1.0.lower) × ((h u.0.lower ≡ u.1.1.lower) × (g u.1.0.lower ≡ u.1.1.lower))
+
+-- A graph and its target contract together, keeping the remaining
+-- family dependent on the target.
+contract-graph {a b} : {A : Type a} (x : A) (D : A → Type b) → ((y : A) × ((x ≡ y) × D y)) ≃ D x
+contract-graph {A = A} x D = iso_to_equiv record {
+  fun = λ w. subst⁻¹ D w.1.0 w.1.1;
+  inv = λ d. (x, (refl, d));
+  rinv = subst⁻¹_refl D;
+  linv = λ w.
+      path_j
+        (λ y p. (d : D y) → Path ((z : A) × ((x ≡ z) × D z)) (x, (refl, subst⁻¹ D p d)) (y, (p, d)))
+        (λ d i. (x, (refl, subst⁻¹_refl D d i))) w.1.0 w.1.1;
+}
+
+abbrev Functional {ℓ} : {X Y : Type (ℓ + 1)} → (X → Y) → Type (ℓ + 1)
+Functional {X = X} d = (P : X → Type ℓ) × IsEquiv {A = (x : X) × P x} λ z. d z.0
+
+unfoldable two-graphs {ℓ} : {A B C : Type ℓ} (f : A → B) (g : A → B → C)
+    → ((z : Triple A B C) × ((f z.0.lower ≡ z.1.0.lower) × (g z.0.lower z.1.0.lower ≡ z.1.1.lower)))
+      ≃ El A
+unfolding comp_iso
+two-graphs {A} {B} {C} f g =
+    comp_equiv
+      (iso_to_equiv record {
+        fun = λ z. (z.0.0, (z.0.1.0.lower, (z.1.0, (z.0.1.1.lower, z.1.1))));
+        inv = λ z.
+            ((z.0, (record { lower = z.1.0 }, record { lower = z.1.1.1.0 })), (z.1.1.0, z.1.1.1.1));
+        rinv = λ _. refl;
+        linv = λ _. refl;
+      })
+      (λ z. z.0,
+        proj-equiv {A = El A} {B = λ a. (b : B) × ((f a.lower ≡ b) × ((c : C) × (g a.lower b ≡ c)))}
+          λ a.
+            equiv-contr⁻ (contract-graph (f a.lower) λ b. (c : C) × (g a.lower b ≡ c))
+              (singl-contr (g a.lower (f a.lower))))
+
+mod _ {ℓ} {A B C : Type ℓ} (f : Fun₁ A B) (h : Fun₁ A C) (g : Fun₁ B C) where
+  abbrev Tail : El A → Type ℓ
+  Tail a = (b : B) × ((f.lower a.lower ≡ b) × ((c : C) × ((h.lower a.lower ≡ c) × (g.lower b ≡ c))))
+
+  -- At fixed a, (b,01) and (c,02) contract. The 12 witness remains.
+  tail : (a : El A) → Tail a ≃ (g.lower (f.lower a.lower) ≡ h.lower a.lower)
+  tail a =
+      comp_equiv
+        (contract-graph (f.lower a.lower) λ b. (c : C) × ((h.lower a.lower ≡ c) × (g.lower b ≡ c)))
+        (contract-graph (h.lower a.lower) λ c. g.lower (f.lower a.lower) ≡ c)
+
+  unfoldable regroup :
+      ((u : Triple A B C) × Graphs f.lower h.lower g.lower u) ≃ ((a : El A) × Tail a)
+  regroup = iso_to_equiv record {
+    fun = λ z. (z.0.0, (z.0.1.0.lower, (z.1.0, (z.0.1.1.lower, z.1.1))));
+    inv = λ z.
+        ((z.0, (record { lower = z.1.0 }, record { lower = z.1.1.1.0 })), (z.1.1.0, z.1.1.1.1));
+    rinv = λ z. refl;
+    linv = λ z. refl;
+  }
+
+  model : {X : Type (ℓ + 1)} (e : X ≃ ((u : Triple A B C) × Graphs f.lower h.lower g.lower u))
+      → Functional (λ x. (e.0 x).0.0) ≃ Fun₂ A B C f h g
+  unfolding regroup comp_iso
+  model {X} e =
+      let d = λ (x : X). (e.0 x).0.0 in
+      comp_equiv (functional-families d) (
+        comp_equiv
+          (Π_equiv λ a.
+            contr-families-along
+              (comp_equiv (fiber-over {S = Tail} d (comp_equiv e regroup) (λ _. refl) a) (tail a)))
+          (comp_equiv
+            (iso_to_equiv record {
+              fun = λ p a. p record { lower = a };
+              inv = λ q a. q a.lower;
+              rinv = λ q. refl;
+              linv = λ p. refl;
+            })
+            (comp_equiv (fun_ext_equiv {f = λ a. g.lower (f.lower a)} {g = h.lower})
+              (inv_equiv (lift-equiv _)))))
+
+unfoldable split {ℓ} :
+    unfold ordering in
+    (y : V → Type ℓ)
+    → Displays y ≃ Triple (y (tag first)) (y (tag (next first))) (y (tag (next (next first))))
+unfolding ordering
+split y = comp_equiv (at-refl λ s. El (y s.0)) (iso_to_equiv (ordered λ t. El (y t)))
+
+unfolding faces = (rows, vertical, ordering, vertices₁, t₁, w₁, split, at-refl, comp_iso)
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  abbrev B : Type (ℓ + 1)
+  B = L op (𝔾 op) (law op) 2 (universe op 2) 1
+
+  abbrev W : B → Type (ℓ + 1)
+  W b = Fiber (base op) b
+
+  abbrev Elements : TriBase op → Type (ℓ + 1)
+  unfolding rows
+  Elements = Lb op 3 tt (universe op 3)
+
+  abbrev Slots : Row op → Type (ℓ + 1)
+  unfolding rows
+  Slots x =
+      (s : E × (true ≡ true))
+      → (universe op 3).1 (R op (𝔾 op) (law op) 2 (universe op 2) {d = 0} {m = 2} s x)
+
+  -- The display part of the path at the last step lies over an empty product.
+  unfoldable drop-edges : unfold rows in (c : TriBase op) → Elements c ≃ ((w : W c.0) × Slots w.0)
+  unfolding rows
+  drop-edges c =
+      let q = run op (𝔾 op) (law op) 2 in
+      drop-display q.grades q.laws (q.at (universe op 2)) (universe op 3).1 op {a = 0} {m = 1}
+        (mask op 3 0 tt) c λ t. false≢true t.1
+
+  -- Composition with the vertical mask preserves the underlying edge tag.
+  pub bij : unfold rows in IsEquiv ((𝔾 op).comp {k = 1} {d = 3} {m = 4} (mask op 3 0 tt))
+  unfolding rows vertical
+  bij =
+      let f = (𝔾 op).comp {k = 1} {d = 3} {m = 4} (mask op 3 0 tt) in
+      (iso_to_equiv record {
+        fun = f;
+        inv = λ s. s;
+        rinv = λ s i. (s.0, Bool-set true true (f s).1 s.1 i);
+        linv = λ s i. (s.0, Bool-set true true (f s).1 s.1 i);
+      }).1
+
+  -- Drop the base edges, then the empty vertex displays on the base.
+  -- The projected path carries the vertex displays to the given boundary.
+  unfoldable pub vertices : unfold rows in (b : B) → W b ≃ Displays b.0.0
+  unfolding rows vertical
+  vertices b =
+      let q = run op (𝔾 op) (law op) 1 in
+      comp_equiv
+        (drop-base q.grades q.laws (q.at (universe op 1)) (universe op 2).1 op {a = 1} {m = 2}
+          (mask op 3 0 tt) b bij)
+        (comp_equiv
+          (Σ_cong_equiv_snd λ x.
+            path-fst-equiv Empty (λ _. Π_contr λ t. absurd (false≢true t.1))
+              (R op (𝔾 op) (law op) 1 (universe op 1) {d = 2} {m = 3} (mask op 3 0 tt) x) b.0)
+          (fiber-fst Displays b.0.0))
+
+  vertices-β :
+      unfold rows vertical in
+      (b : B) (w : W b) → (vertices b).0 w ≡ subst Displays (λ i. (w.1 i).0.0) w.0.0.1
+  unfolding rows vertical vertices drop-base comp_iso Σ_cong_equiv_snd path-fst-equiv fiber-fst
+  vertices-β b w = refl
+
+  -- First use all three slot comparisons at the *actual* base of x.
+  abbrev Graph : unfold rows in (b : B) → Displays b.0.0 → Type ℓ
+  unfolding faces
+  Graph b δ =
+      Graphs (ordered-map op b (tag first)) (ordered-map op b (tag (next first)))
+        (ordered-map op b (tag (next (next first)))) ((split b.0.0).0 δ)
+
+  slots : unfold rows vertical in (x : Row op) → Slots x ≃ Graph (base op x) x.0.1
+  unfolding faces
+  slots x =
+      comp_equiv
+        (at-refl
+          λ s. (universe op 3).1 (R op (𝔾 op) (law op) 2 (universe op 2) {d = 0} {m = 2} s x))
+        (comp_equiv (iso_to_equiv (ordered (Slot op x))) (
+          ×_equiv (slot-graph op x (tag first)) (
+            ×_equiv (slot-graph op x (tag (next first)))
+              (slot-graph op x (tag (next (next first)))))))
+
+  -- Move the base and the vertex displays together. This retains the
+  -- dependence of all three edge maps on the very same path.
+  move :
+      unfold rows vertical in
+      (P : (b : B) → Displays b.0.0 → Type ℓ) (x : Row op) (b : B) (p : base op x ≡ b)
+      → P (base op x) x.0.1 ≃ P b (subst Displays (λ i. (p i).0.0) x.0.1)
+  unfolding rows vertical
+  move P x b p =
+      path_j (λ b q. P (base op x) x.0.1 ≃ P b (subst Displays (λ i. (q i).0.0) x.0.1))
+        (subst_equiv (P (base op x)) (sym (subst_refl Displays {x = x.0.0} x.0.1))) p
+
+  unfoldable elements :
+      unfold rows in (c : TriBase op) → Elements c ≃ ((δ : Displays c.0.0.0) × Graph c.0 δ)
+  unfolding rows vertical
+  elements c = comp_equiv (drop-edges c) (
+      Σ_over (Graph c.0) (vertices c.0) λ w.
+        comp_equiv (slots w.0)
+          (comp_equiv (move Graph w.0 c.0 w.1) (subst_equiv (Graph c.0) (sym (vertices-β c.0 w)))))
+
+  -- The first projection computes even though none of the transported
+  -- graph witnesses need to compute.
+  elements-β :
+      unfold rows vertical in
+      (c : TriBase op) (l : Elements c)
+      → ((elements c).0 l).0 ≡ subst Displays (λ i. (l.1 i).0.0.0) l.0.0.0.1
+  unfolding rows vertical elements drop-edges drop-display comp_iso Σ_over Σ_cong_equiv_fst
+      Σ_cong_equiv_snd
+  elements-β c l = vertices-β c.0 (l.0.0, λ i. (l.1 i).0)
+
+  abbrev source : unfold rows in (c : TriBase op) → Elements c → El (c.0.0.0 (v₀ 2))
+  unfolding rows Cc skel D₁
+  source c l = subst (Cc op 2 tt (universe op 3)) l.1 (read₀ op 2 tt (universe op 3) l.0)
+
+  abbrev at-vertex : unfold rows in (c : TriBase op) (t : V) → Elements c → El (c.0.0.0 t)
+  unfolding rows
+  at-vertex c t l = ((elements c).0 l).0 (t, refl)
+
+  -- The first read transported along the full path agrees with evaluation
+  -- after transport along its projection to the vertex list.
+  first-read : unfold rows in (c : TriBase op) (l : Elements c) → source c l ≡ at-vertex c (v₀ 2) l
+  unfolding rows vertical Cc skel D₁
+  first-read c l =
+      let C = Cc op 2 tt (universe op 3) in
+      let r = read₀ op 2 tt (universe op 3) l.0 in
+      let t : V × (true ≡ true) = (v₀ 2, refl) in
+      path_j (λ b p. subst C p r ≡ subst Displays (λ i. (p i).0.0.0) l.0.0.0.1 t)
+        (subst_refl C
+            {x = R op (𝔾 op) (law op) 3 (universe op 3) {d = 0} {m = 1} (mask op 3 0 tt) l.0} r
+          ∙ read-triangle op l.0
+          ∙ sym (ap (λ δ. δ t) (subst_refl Displays {x = l.0.0.0.0} l.0.0.0.1)))
+        l.1
+      ∙ sym (ap (λ δ. δ t) (elements-β c l))
+
+  -- Change the source of functionality to the first *ordered* vertex,
+  -- moving both its type and the evaluation map along first-vertex.
+  ordered-read :
+      unfold rows ordering in (c : TriBase op) → 𝒰₂ op c ≃ Functional (at-vertex c (tag first))
+  unfolding rows ordering Cc skel D₁
+  ordered-read c =
+      comp_equiv (subst_equiv Functional (fun_ext (first-read c)))
+        (subst_equiv (λ t. Functional (at-vertex c t)) first-vertex)
+
+  abbrev Commutes : TriBoundary op → Type (ℓ + 1)
+  Commutes β =
+      Fun₂ β.0.0 β.0.1.0 β.0.1.1 ((edge-equiv op _ _).0 β.1.0) ((edge-equiv op _ _).0 β.1.1.0)
+        ((edge-equiv op _ _).0 β.1.1.1)
+
+  -- At the forward image of c the three maps in Graph reduce to those
+  -- of the ordered boundary, including the shifted source of 12.
+  comparison : (c : TriBase op) → 𝒰₂ op c ≃ Commutes ((tb op).0 c)
+  unfolding faces tb triangle-vertices edge-values ×_equiv Σ_cong_equiv_fst
+  comparison c =
+      let β = (tb op).0 c in
+      let f = (edge-equiv op β.0.0 β.0.1.0).0 β.1.0 in
+      let h = (edge-equiv op β.0.0 β.0.1.1).0 β.1.1.0 in
+      let g = (edge-equiv op β.0.1.0 β.0.1.1).0 β.1.1.1 in
+      comp_equiv (ordered-read c) (
+        model f h g (
+          comp_equiv (elements c)
+            (Σ_cong_equiv_fst (Graphs f.lower h.lower g.lower) (split c.0.0.0))))
+
+  pub triangles : Triangles op
+  triangles x y z f h g = tri-reduce op Commutes comparison ((x, (y, z)), (f, (h, g)))
+
+  -- In dimension two, keep the displays
+  -- of 01 and one further edge. The base has all three edges.
+  abbrev pub Horn : B → E → Type (ℓ + 1)
+  Horn b t = (w : W b) × (Slot op w.0 e01 × Slot op w.0 t)
+
+  abbrev pub Src : B → Type (ℓ + 1)
+  unfolding rows
+  Src b = El (b.0.0 (v₀ 2))
+
+  abbrev pub horn-read : (b : B) (t : E) → Horn b t → Src b
+  unfolding rows
+  horn-read b t z = (vertices b).0 z.0 (v₀ 2, refl)
+
+  -- For 02 the last value depends on a, for 12 it depends on b'.
+  abbrev Last : B → Type ℓ
+  unfolding faces
+  Last b = b.0.0 (tag first) → b.0.0 (tag (next first)) → b.0.0 (tag (next (next first)))
+
+  abbrev Two : unfold faces in ((b : B) → Last b) → (b : B) → Displays b.0.0 → Type ℓ
+  unfolding faces
+  Two g b δ =
+      let z = (split b.0.0).0 δ in
+      (ordered-map op b (tag first) z.0.lower ≡ z.1.0.lower)
+      × (g b z.0.lower z.1.0.lower ≡ z.1.1.lower)
+
+  abbrev SlotEq : E → ((b : B) → Last b) → Type (ℓ + 1)
+  unfolding faces
+  SlotEq t g = (x : Row op) → (Slot op x (tag first) × Slot op x t) ≃ Two g (base op x) x.0.1
+
+  mod _ (t : E) (g : (b : B) → Last b) (eq : SlotEq t g) where
+    unfoldable horn-coords : unfold faces in (b : B) → Horn b t ≃ ((δ : Displays b.0.0) × Two g b δ)
+    unfolding faces
+    horn-coords b = Σ_over (Two g b) (vertices b) λ w.
+        comp_equiv (eq w.0)
+          (comp_equiv (move (Two g) w.0 b w.1) (subst_equiv (Two g b) (sym (vertices-β b w))))
+
+    both : (b : B) → IsEquiv (horn-read b t)
+    unfolding faces horn-coords Σ_over Σ_cong_equiv_snd Σ_cong_equiv_fst two-graphs
+    both b =
+        subst (λ k. IsEquiv λ (z : Horn b t). (vertices b).0 z.0 (k, refl)) (sym first-vertex)
+          (comp_equiv (horn-coords b) (
+            comp_equiv
+              (Σ_cong_equiv_fst
+                (λ z.
+                  (ordered-map op b (tag first) z.0.lower ≡ z.1.0.lower)
+                  × (g b z.0.lower z.1.0.lower ≡ z.1.1.lower))
+                (split b.0.0))
+              (two-graphs (ordered-map op b (tag first)) (g b)))).1
+
+  pub horn₀ : (b : B) → IsEquiv (horn-read b e02)
+  unfolding faces
+  horn₀ =
+      both (tag (next first)) (λ b a _. ordered-map op b (tag (next first)) a)
+        λ x. ×_equiv (slot-graph op x (tag first)) (slot-graph op x (tag (next first)))
+
+  pub horn₁ : (b : B) → IsEquiv (horn-read b e12)
+  unfolding faces
+  horn₁ =
+      both (tag (next (next first))) (λ b _ a. ordered-map op b (tag (next (next first))) a)
+        λ x. ×_equiv (slot-graph op x (tag first)) (slot-graph op x (tag (next (next first))))

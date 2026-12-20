@@ -1,0 +1,194 @@
+-- sst.Base.Sequential — sequential diagrams and their colimits, as a higher
+-- inductive type. Maps out of the colimit are cocones (`SeqColim-up`).
+
+from std.Equiv use IsContr, comp_equiv, id_equiv, iso_to_equiv, ◌≃◌
+from std.Nat use suc, zero, ℕ
+from std.Path use
+    PathP, ap, fun_ext, path_j, path_j', refl, refl_∙, sym, sym_∙, ∙_assoc, ∙_refl, ∙_sym, ◌∙◌, ◌≡◌
+
+pub record SeqDiagram {ℓ} : Type (ℓ + 1) where
+  pub obj : ℕ → Type ℓ
+  pub map : (n : ℕ) → obj n → obj (suc n)
+
+pub data SeqColim {ℓ} (D : SeqDiagram {ℓ}) : Type ℓ where
+  ι : (n : ℕ) → D.obj n → SeqColim D
+  glue :
+      (n : ℕ) (x : D.obj n) (i : 𝕀) → SeqColim D [ i = 0 ↦ ι n x | i = 1 ↦ ι (suc n) (D.map n x) ]
+
+-- Cocones under D with vertex Z: maps from each stage, with a path for each transition.
+abbrev pub Cocone {ℓ κ} : SeqDiagram {ℓ} → Type κ → Type (ℓ ⊔ κ)
+Cocone D Z = (u : (n : ℕ) → D.obj n → Z) × ((n : ℕ) (x : D.obj n) → u n x ≡ u (suc n) (D.map n x))
+
+mod _ {ℓ κ} {D : SeqDiagram {ℓ}} {Z : Type κ} where
+  unfoldable pub SeqColim-rec : Cocone D Z → SeqColim D → Z
+  SeqColim-rec c (ι n x) = c.0 n x
+  SeqColim-rec c (glue n x i) = c.1 n x i
+
+  unfoldable pub to_cocone : (SeqColim D → Z) → Cocone D Z
+  to_cocone f = (λ n x. f (ι n x), λ n x i. f (glue n x i))
+
+  pub SeqColim-η : (f : SeqColim D → Z) (x : SeqColim D) → SeqColim-rec (to_cocone f) x ≡ f x
+  unfolding SeqColim-rec to_cocone
+  SeqColim-η f (ι n x) = refl
+  SeqColim-η f (glue n x i) = λ j. f (glue n x i)
+
+  -- The universal property: maps out of the colimit are cocones.
+  unfoldable pub SeqColim-up : (SeqColim D → Z) ≃ Cocone D Z
+  unfolding SeqColim-rec to_cocone
+  SeqColim-up = iso_to_equiv record {
+    fun = to_cocone;
+    inv = SeqColim-rec;
+    rinv = λ c. refl;
+    linv = λ f. fun_ext (SeqColim-η f);
+  }
+
+-- Path algebra for the contraction below.
+mod _ {ℓ} {A : Type ℓ} where
+  -- A path over p in the family of paths to z, from a factorisation u ≡ p ∙ v.
+  pub over_path :
+      {a b z : A} (p : a ≡ b) (u : a ≡ z) (v : b ≡ z) → u ≡ p ∙ v → PathP (λ i. p i ≡ z) u v
+  over_path {z = z} p u v e =
+      path_j' (λ x q. (u' : x ≡ z) → u' ≡ q ∙ v → PathP (λ i. q i ≡ z) u' v)
+        (λ u' e'. e' ∙ refl_∙ v) p u e
+
+  cancel : {x y z : A} (q : x ≡ y) (r : x ≡ z) → r ≡ q ∙ (sym q ∙ r)
+  cancel q r = sym (refl_∙ r) ∙ ap (λ s. s ∙ r) (sym (∙_sym q)) ∙ ∙_assoc q (sym q) r
+
+mod _ {ℓ κ} {X : Type ℓ} {Z : Type κ} where
+  -- Naturality of a family of paths d to a fixed w, with the return path based at z.
+  pub slide :
+      (j : X → Z) {w : Z} (d : (x : X) → j x ≡ w) {x y : X} (q : x ≡ y) {z : Z} (r : j y ≡ z)
+      → ap j q ∙ r ≡ d x ∙ (sym (d y) ∙ r)
+  slide j d {x = x} {y = y} q {z = z} r =
+      path_j (λ y q'. (r' : j y ≡ z) → ap j q' ∙ r' ≡ d x ∙ (sym (d y) ∙ r'))
+        (λ r'. refl_∙ r' ∙ cancel (d x) r') q r
+
+-- A sequence whose transitions are specified constants c n has a contractible
+-- colimit. The centre is ι 1 (c 0); each ι n x is
+-- joined to it through the constant, and the glue is a path over by `over_path`.
+mod _ {ℓ} (D : SeqDiagram {ℓ}) (c : (n : ℕ) → D.obj (suc n))
+    (p : (n : ℕ) (x : D.obj n) → D.map n x ≡ c n) where
+  abbrev h : (n : ℕ) (x : D.obj n) → ◌≡◌ {A = SeqColim D} (ι n x) (ι (suc n) (D.map n x))
+  h n x = λ i. glue n x i
+
+  abbrev centre : SeqColim D
+  centre = ι (suc zero) (c zero)
+
+  abbrev d : (n : ℕ) (x : D.obj n) → ◌≡◌ {A = SeqColim D} (ι n x) (ι (suc n) (c n))
+  d n x = h n x ∙ ap (ι (suc n)) (p n x)
+
+  r : (n : ℕ) → ◌≡◌ {A = SeqColim D} (ι (suc n) (c n)) centre
+  r zero = refl
+  r (suc n) = sym (d (suc n) (c n)) ∙ r n
+
+  H : (n : ℕ) (x : D.obj n) → ◌≡◌ {A = SeqColim D} (ι n x) centre
+  H n x = d n x ∙ r n
+
+  compatible : (n : ℕ) (x : D.obj n) → H n x ≡ h n x ∙ H (suc n) (D.map n x)
+  unfolding H r
+  compatible n x =
+      ∙_assoc (h n x) (ap (ι (suc n)) (p n x)) (r n)
+      ∙ ap (λ s. h n x ∙ s) (slide (ι (suc n)) (d (suc n)) (p n x) (r n))
+
+  contraction : (y : SeqColim D) → y ≡ centre
+  unfolding H
+  contraction (ι n x) = H n x
+  contraction (glue n x i) = over_path (h n x) (H n x) (H (suc n) (D.map n x)) (compatible n x) i
+
+  pub null_transitions→contr : IsContr (SeqColim D)
+  null_transitions→contr = (centre, contraction)
+
+-- A homotopy along a path: from u ∙ ap G q ≡ ap F q ∙ v, the paths u and v
+-- form a path over q in the family F x ≡ G x.
+pub natural_square {ℓ κ} :
+    {A : Type ℓ} {Z : Type κ} (F G : A → Z) {a b : A} (q : a ≡ b) (u : F a ≡ G a) (v : F b ≡ G b)
+    → u ∙ ap G q ≡ ap F q ∙ v
+    → PathP (λ i. F (q i) ≡ G (q i)) u v
+natural_square F G {a = a} q u v e =
+    path_j
+      (λ y q'.
+        (v' : F y ≡ G y) → u ∙ ap G q' ≡ ap F q' ∙ v' → PathP (λ i. F (q' i) ≡ G (q' i)) u v')
+      (λ v' e'. sym (∙_refl u) ∙ e' ∙ refl_∙ v') q v e
+
+-- Two maps out of a colimit are homotopic given paths at the points ι n x
+-- and their naturality along the glue.
+mod _ {ℓ κ} {D : SeqDiagram {ℓ}} {Z : Type κ} (F G : SeqColim D → Z)
+    (H : (n : ℕ) (x : D.obj n) → F (ι n x) ≡ G (ι n x))
+    (K : (n : ℕ) (x : D.obj n)
+      → H n x ∙ ap G (λ i. glue n x i) ≡ ap F (λ i. glue n x i) ∙ H (suc n) (D.map n x)) where
+  pub SeqColim-htpy : (y : SeqColim D) → F y ≡ G y
+  SeqColim-htpy (ι n x) = H n x
+  SeqColim-htpy (glue n x i) =
+      natural_square F G (λ j. glue n x j) (H n x) (H (suc n) (D.map n x)) (K n x) i
+
+-- Discarding the first stage of a sequence does not change its colimit.
+abbrev pub shift {ℓ} : SeqDiagram {ℓ} → SeqDiagram {ℓ}
+shift D = record { obj = λ n. D.obj (suc n); map = λ n. D.map (suc n) }
+
+mod _ {ℓ} (D : SeqDiagram {ℓ}) where
+  -- Each stage of the shifted sequence is a later stage of D.
+  unfoldable shift_in : SeqColim (shift D) → SeqColim D
+  shift_in (ι n x) = ι (suc n) x
+  shift_in (glue n x i) = glue (suc n) x i
+
+  -- Each stage of D moves one step on, into the shifted sequence.
+  unfoldable shift_out : SeqColim D → SeqColim (shift D)
+  shift_out (ι n x) = ι n (D.map n x)
+  shift_out (glue n x i) = glue n (D.map n x) i
+
+  -- Both round trips go back along one glue: sym p ∙ p and q ∙ sym q are refl.
+  out_in : (y : SeqColim (shift D)) → shift_out (shift_in y) ≡ y
+  unfolding shift_in shift_out
+  out_in =
+      SeqColim-htpy (λ y. shift_out (shift_in y)) (λ y. y) (λ n x. sym λ i. glue n x i)
+        λ n x. sym_∙ (λ i. glue n x i) ∙ sym (∙_sym λ i. glue (suc n) (D.map (suc n) x) i)
+
+  in_out : (y : SeqColim D) → shift_in (shift_out y) ≡ y
+  unfolding shift_in shift_out
+  in_out =
+      SeqColim-htpy (λ y. shift_in (shift_out y)) (λ y. y) (λ n x. sym λ i. glue n x i)
+        λ n x. sym_∙ (λ i. glue n x i) ∙ sym (∙_sym λ i. glue (suc n) (D.map n x) i)
+
+  pub shift-equiv : SeqColim (shift D) ≃ SeqColim D
+  shift-equiv =
+      iso_to_equiv record { fun = shift_in; inv = shift_out; rinv = in_out; linv = out_in }
+
+-- Discarding a finite prefix of k stages.
+pub shift_by {ℓ} : ℕ → SeqDiagram {ℓ} → SeqDiagram {ℓ}
+shift_by zero D = D
+shift_by (suc k) D = shift (shift_by k D)
+
+pub shift_by-equiv {ℓ} : (k : ℕ) (D : SeqDiagram {ℓ}) → SeqColim (shift_by k D) ≃ SeqColim D
+unfolding shift_by
+shift_by-equiv zero D = id_equiv (SeqColim D)
+shift_by-equiv (suc k) D = comp_equiv (shift-equiv (shift_by k D)) (shift_by-equiv k D)
+
+-- The dependent universal property: sections of a family over the colimit
+-- are dependent cocones.
+abbrev pub DCocone {ℓ κ} : (D : SeqDiagram {ℓ}) → (SeqColim D → Type κ) → Type (ℓ ⊔ κ)
+DCocone D Q =
+    (s : (n : ℕ) (x : D.obj n) → Q (ι n x)) × ((n : ℕ) (x : D.obj n)
+      → PathP (λ i. Q (glue n x i)) (s n x) (s (suc n) (D.map n x)))
+
+mod _ {ℓ κ} {D : SeqDiagram {ℓ}} {Q : SeqColim D → Type κ} where
+  unfoldable pub SeqColim-elim : DCocone D Q → (u : SeqColim D) → Q u
+  SeqColim-elim c (ι n x) = c.0 n x
+  SeqColim-elim c (glue n x i) = c.1 n x i
+
+  unfoldable pub to_dcocone : ((u : SeqColim D) → Q u) → DCocone D Q
+  to_dcocone f = (λ n x. f (ι n x), λ n x i. f (glue n x i))
+
+  pub SeqColim-elim-η :
+      (f : (u : SeqColim D) → Q u) (u : SeqColim D) → SeqColim-elim (to_dcocone f) u ≡ f u
+  unfolding SeqColim-elim to_dcocone
+  SeqColim-elim-η f (ι n x) = refl
+  SeqColim-elim-η f (glue n x i) = λ j. f (glue n x i)
+
+  unfoldable pub SeqColim-dup : ((u : SeqColim D) → Q u) ≃ DCocone D Q
+  unfolding SeqColim-elim to_dcocone
+  SeqColim-dup = iso_to_equiv record {
+    fun = to_dcocone;
+    inv = SeqColim-elim;
+    rinv = λ c. refl;
+    linv = λ f. fun_ext (SeqColim-elim-η f);
+  }

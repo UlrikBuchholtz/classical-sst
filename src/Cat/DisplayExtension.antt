@@ -1,0 +1,69 @@
+-- sst.Cat.DisplayExtension — simultaneous extension of display horns.
+-- In split coordinates each upper slot uses just its own lower slot.
+
+from sst.Cat.DisplayPairs use extend
+from sst.Cat.NerveCore use proj-equiv
+from sst.Comparison.Equivs use Π_equiv, Σ_over
+from std.Equiv use
+    IsContr, IsEquiv, comp_equiv, comp_iso, id_equiv, iso_to_equiv, Σ_cong_equiv_fst,
+    Σ_cong_equiv_snd, ◌≃◌
+from std.Path use refl
+
+mod _ {ℓ} {X Z : Type (ℓ + 1)} {I : Type 0} (B : X → I → Type (ℓ + 1))
+    (split : Z ≃ ((x : X) × ((i : I) → B x i))) (T : Z → I → Type (ℓ + 1)) (H : I → Type (ℓ + 1))
+    (P : (i : I) → H i → Type (ℓ + 1)) (R : (i : I) (h : H i) → P i h → Type (ℓ + 1))
+    (c : (i : I) (h : H i) → IsContr ((y : P i h) × R i h y)) (f : X → (i : I) → H i)
+    (e : (x : X) (i : I) → B x i ≃ P i (f x i))
+    (slots : (z : Z) (i : I)
+      → T z i ≃ R i (f (split.0 z).0 i) ((e (split.0 z).0 i).0 ((split.0 z).1 i))) where
+  pub edges : IsEquiv λ (w : (z : Z) × ((i : I) → T z i)). (split.0 w.0).0
+  unfolding comp_iso Σ_over Σ_cong_equiv_fst Σ_cong_equiv_snd
+  edges = (comp_equiv coordinates (λ u. u.0, proj-equiv pairs)).1
+    where
+      upper : (x : X) → ((i : I) → B x i) → I → Type (ℓ + 1)
+      upper x b i = R i (f x i) ((e x i).0 (b i))
+
+      pairs : (x : X) → IsContr ((b : (i : I) → B x i) × ((i : I) → upper x b i))
+      pairs x =
+          extend (B x) (λ i. P i (f x i)) (e x) (λ i. R i (f x i)) (upper x) (λ i. c i (f x i))
+            λ b i. id_equiv (upper x b i)
+
+      coordinates :
+          ((z : Z) × ((i : I) → T z i))
+          ≃ ((x : X) × ((b : (i : I) → B x i) × ((i : I) → upper x b i)))
+      coordinates =
+          comp_equiv (Σ_over (λ u. (i : I) → upper u.0 u.1 i) split λ z. Π_equiv (slots z)) (
+            iso_to_equiv record {
+              fun = λ u. (u.0.0, (u.0.1, u.1));
+              inv = λ u. ((u.0, u.1.0), u.1.1);
+              rinv = λ _. refl;
+              linv = λ _. refl;
+            })
+
+-- Keep the K-indexed slots in the base before extending the I-indexed pairs.
+mod _ {ℓ} {X Z : Type (ℓ + 1)} {I K : Type 0} (A : X → K → Type (ℓ + 1)) (B : X → I → Type (ℓ + 1))
+    (split : Z ≃ ((x : X) × (((k : K) → A x k) × ((i : I) → B x i)))) (T : Z → I → Type (ℓ + 1))
+    (H : I → Type (ℓ + 1)) (P : (i : I) → H i → Type (ℓ + 1))
+    (R : (i : I) (h : H i) → P i h → Type (ℓ + 1))
+    (c : (i : I) (h : H i) → IsContr ((y : P i h) × R i h y))
+    (f : (x : X) → ((k : K) → A x k) → (i : I) → H i)
+    (e : (x : X) (a : (k : K) → A x k) (i : I) → B x i ≃ P i (f x a i))
+    (slots : (z : Z) (i : I)
+      → T z i
+        ≃ R i
+            (f (split.0 z).0 (split.0 z).1.0 i)
+            ((e (split.0 z).0 (split.0 z).1.0 i).0 ((split.0 z).1.1 i))) where
+  pub extension :
+      IsEquiv {B = (x : X) × ((k : K) → A x k)}
+        λ (w : (z : Z) × ((i : I) → T z i)). ((split.0 w.0).0, (split.0 w.0).1.0)
+  unfolding comp_iso
+  extension = edges (λ u. B u.0) regroup T H P R c (λ u. f u.0 u.1) (λ u. e u.0 u.1) slots
+    where
+      regroup : Z ≃ ((u : (x : X) × ((k : K) → A x k)) × ((i : I) → B u.0 i))
+      regroup = comp_equiv split (
+          iso_to_equiv record {
+            fun = λ u. ((u.0, u.1.0), u.1.1);
+            inv = λ u. (u.0.0, (u.0.1, u.1));
+            rinv = λ _. refl;
+            linv = λ _. refl;
+          })

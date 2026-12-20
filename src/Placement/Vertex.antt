@@ -1,0 +1,138 @@
+-- sst.Placement.Vertex — the vertex bank and the starting state from a supply.
+-- Rows are lists of vertices P m → X;
+-- names are lists of names whose restrictions are all injective, so that the
+-- injection field is stable under restriction.
+
+from sst.Base.Finite use Finite, Injective
+from sst.Placement.Adequacy use iso_adequate
+from sst.Placement.State use Bank, Masks, Moves, Placements, State, System, Vertices, moves-contr
+from sst.Placement.Supply use AdequateAt, Enough, Operation, Placed, Supply
+from std.Equiv use Iso
+from std.HLevel use prop→path_p, prop→set, ×_prop, Π_prop, Π_set, Σ_prop_path, Σ_set
+from std.Path use ap, refl, refl_∙, sym, ∙_refl, ◌∙◌, ◌≡◌
+
+mod _ (𝕄 : Masks) where
+  -- The vertex bank over X: restriction is precomposition.
+  abbrev pub vertex_bank {ℓ} : Type ℓ → Bank {ℓ} 𝕄
+  vertex_bank X = record { L = λ m. 𝕄.P m → X; F = λ s x t. x (𝕄.act s t) }
+
+  -- What the masks must satisfy for the starting state: the vertex lists form
+  -- finite sets, and composition on the left is injective.
+  mod _ (sets : (k : 𝕄.I) → IsSet (𝕄.P k))
+      (mono : (k d : 𝕄.I) (s : 𝕄.T k d) → Injective λ (t : 𝕄.P k). 𝕄.act s t)
+      (finite : (m : 𝕄.I) → Finite (𝕄.P m)) where
+    -- A list is good if it and all its restrictions are injective.
+    -- We require injectivity of the list itself explicitly, since the
+    -- masks need not include identities.
+    abbrev pub Good {ℓ} : {N : Type ℓ} {m : 𝕄.I} → (𝕄.P m → N) → Type ℓ
+    Good {m = m} a =
+        Injective a × ((k : 𝕄.I) (s : 𝕄.T k m) → Injective λ (t : 𝕄.P k). a (𝕄.act s t))
+
+    pub injective-prop {ℓ} : {N : Type ℓ} (k : 𝕄.I) (a : 𝕄.P k → N) → IsProp (Injective a)
+    injective-prop k a = Π_prop λ x. Π_prop λ y. Π_prop λ e. sets k x y
+
+    pub Good-prop {ℓ} : {N : Type ℓ} {m : 𝕄.I} (a : 𝕄.P m → N) → IsProp (Good a)
+    Good-prop {m = m} a =
+        ×_prop (injective-prop m a) (Π_prop λ k. Π_prop λ s. injective-prop k λ t. a (𝕄.act s t))
+
+    abbrev pub List {ℓ} : Type ℓ → 𝕄.I → Type ℓ
+    List N m = (a : 𝕄.P m → N) × Good a
+
+    pub List-set {ℓ} : {N : Type ℓ} → IsSet N → (m : 𝕄.I) → IsSet (List N m)
+    List-set sN m = Σ_set (Π_set λ t. sN) λ a. prop→set (Good-prop a)
+
+    -- Restriction of good lists: the
+    -- restrictions of the restriction, along assoc.
+    abbrev pub restrict {ℓ} : {N : Type ℓ} {d m : 𝕄.I} → 𝕄.T d m → List N m → List N d
+    restrict {d = d} s a = (λ t. a.0 (𝕄.act s t), (a.1.1 d s,
+        λ k l x y e.
+          a.1.1 k (𝕄.comp s l) x y
+            (ap a.0 (𝕄.act-assoc s l x) ∙ (e ∙ sym (ap a.0 (𝕄.act-assoc s l y))))))
+
+    -- A list is good exactly if it is injective.
+    pub good_iso {ℓ} : {N : Type ℓ} {m : 𝕄.I} (a : 𝕄.P m → N) → Iso (Good a) (Injective a)
+    good_iso {m = m} a = record {
+      fun = λ g. g.0;
+      inv = λ f. (f, λ k s x y e. mono k m s x y (f _ _ e));
+      rinv = λ f. injective-prop m a _ f;
+      linv = λ g. Good-prop a _ g;
+    }
+
+    mod _ {ℓ} {X : Type ℓ} (S : Supply X) where
+      -- The starting system.
+      abbrev pub start_system : System 𝕄 (vertex_bank X)
+      start_system = record {
+        Θ = S.Θ;
+        A = λ θ m. List (S.N θ) m;
+        α = λ θ a t. S.h θ (a.0 t);
+        f = λ θ s a. restrict s a;
+        ρ = λ θ s a. refl;
+        c = λ θ s l a. Σ_prop_path Good-prop λ i t. a.0 (𝕄.act-assoc s l t i);
+        tet = λ θ s l t a.
+            prop→path_p (λ j. restrict (𝕄.assoc s l t j) a ≡ restrict t (restrict l (restrict s a)))
+              (List-set (S.sets θ) _ _ _) _ _;
+      }
+
+      pub start_names : (θ : S.Θ) (m : 𝕄.I) → IsSet (List (S.N θ) m)
+      start_names θ m = List-set (S.sets θ) m
+
+      pub start_vertices : Vertices 𝕄 (vertex_bank X) start_system
+      start_vertices = record {
+        V = S.N;
+        setV = S.sets;
+        list = λ θ m a. (a.0, a.1.0);
+        via = λ θ s a t. refl;
+      }
+
+      -- Placements of a vertex list are placements in the supply.
+      pub start_placement : (m : 𝕄.I) (x : 𝕄.P m → X)
+          → Iso (Placements 𝕄 (vertex_bank X) start_system m x) (Placed S (𝕄.P m) x)
+      unfolding good_iso
+      start_placement m x = record {
+        fun = λ p. (p.0, (p.1.0, p.1.1.0), λ t i. p.2 i t);
+        inv = λ p. (p.0, (p.1.0, (good_iso p.1.0).inv p.1.1), λ i t. p.2 t i);
+        rinv = λ p i. (p.0, (p.1.0, injective-prop m p.1.0 p.1.1 p.1.1 i), p.2);
+        linv = λ p i. (p.0, (p.1.0, Good-prop p.1.0 ((good_iso p.1.0).inv p.1.1.0) p.1.1 i), p.2);
+      }
+
+      pub start_adequate :
+          Enough S
+          → (m : 𝕄.I) (x : 𝕄.P m → X)
+          → AdequateAt {ℓ, ℓ + 1} (Placements 𝕄 (vertex_bank X) start_system m x)
+      start_adequate enough m x = iso_adequate (start_placement m x) (enough (𝕄.P m) (finite m) x)
+
+      -- The starting state.
+      unfoldable pub start : Enough S → State {ℓ} 𝕄
+      start enough = record {
+        bank = vertex_bank X;
+        system = start_system;
+        names = start_names;
+        vertices = start_vertices;
+        adequate = start_adequate enough;
+      }
+
+      -- The literal move: the table is assoc itself, and each certificate
+      -- is a unit law.
+      unfoldable pub literal : Moves 𝕄 (vertex_bank X) start_system
+      literal = (λ z i t. z.1 (𝕄.act-assoc z.0.s z.0.l t i),
+          λ r θ a.
+            refl_∙ _
+            ∙ sym (
+                ap (λ w. (λ i t. S.h θ (a.0 (𝕄.act-assoc r.s r.l t i))) ∙ w) (refl_∙ refl)
+                ∙ ∙_refl _))
+
+      -- The centre of the contraction is the literal move.
+      pub compare : (enough : Enough S)
+          → (moves-contr 𝕄 (vertex_bank X) start_system (start_adequate enough)).0 ≡ literal
+      compare enough =
+          sym ((moves-contr 𝕄 (vertex_bank X) start_system (start_adequate enough)).1 literal)
+
+  -- Starting states from an operation.
+  unfoldable pub start_of {ℓ} :
+      (sets : (k : 𝕄.I) → IsSet (𝕄.P k))
+      (mono : (k d : 𝕄.I) (s : 𝕄.T k d) → Injective λ (t : 𝕄.P k). 𝕄.act s t)
+      (finite : (m : 𝕄.I) → Finite (𝕄.P m))
+      → Operation {ℓ}
+      → Type ℓ
+      → State {ℓ} 𝕄
+  start_of sets mono finite op X = start sets mono finite (op X).0 (op X).1

@@ -1,0 +1,136 @@
+-- sst.Hyp — the classical hypotheses of the construction, as statements, and
+-- the relations between them. Nothing here rests on an axiom: a principle
+-- that a proof uses is one of its arguments.
+--
+-- `Prim.Axiom.Ac` is choice for set-indexed families of sets.
+-- `ACtype` allows arbitrary types as values. At a single universe
+-- level, it is equivalent to `Ac` together with `SC`.
+
+from Prim.Axiom use Ac, Lem
+from sst.Base.Connected use component_inh
+from sst.Base.Truncation use ∥∥₂_effective
+from std.Bool use Bool, Bool-discrete, Bool-set, false, true, true≢false
+from std.Equiv use Fiber
+from std.HLevel use prop→set, Σ_set
+from std.Logic use Dec-prop, Equivalence, inl, inr, ∥∥₁_elim, ∥∥₁_map, ∥∥₁_prop, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+from std.Quot use Quot, Quot-set, eq, exists_rep, mk
+from std.Quot.Lemmas use effective
+from std.SetTrunc use ∥∥₂_set, ∣◌∣₂, ∥◌∥₂
+
+-- `f` is surjective: every point merely has a preimage.
+abbrev pub IsSurj {ℓ ℓ'} : {A : Type ℓ} {B : Type ℓ'} → (A → B) → Type (ℓ ⊔ ℓ')
+IsSurj {B = B} f = (b : B) → ∥ Fiber f b ∥₁
+
+-- SC_U, "sets cover": every small type merely has a small set surjecting onto it.
+abbrev pub SC {ℓ} : Type (ℓ + 1)
+SC = (A : Type ℓ) → ∥ ((S : Type ℓ) × IsSet S × (f : S → A) × IsSurj f) ∥₁
+
+-- Choice for set-indexed families of arbitrary types. The indices and
+-- the values may live at different universe levels.
+abbrev pub ACtype {ℓ ℓ'} : Type ((ℓ ⊔ ℓ') + 1)
+ACtype = (I : Type ℓ) → IsSet I → (D : I → Type ℓ') → ((i : I) → ∥ D i ∥₁) → ∥ ((i : I) → D i) ∥₁
+
+-- ACtype restricts to ordinary set choice.
+pub ACtype→Ac {ℓ ℓ'} : ACtype {ℓ, ℓ'} → Ac {ℓ, ℓ'}
+ACtype→Ac h X sX Y sY inh = h X sX Y inh
+
+-- Set choice and small set covers give ACtype. Cover Σ i, D i by a set S
+-- with f : S → Σ i, D i. The fibres of fst ∘ f over I are sets since S and I
+-- are sets. Each fibre is merely inhabited since each D i is and f is
+-- surjective. A mere section σ of fst ∘ f then gives
+-- i ↦ transport of (f (σ i).0).1 along the section equation.
+
+-- The map that choice is applied to: the first coordinate of the cover.
+abbrev cover_base {ℓ ℓ'} :
+    (I : Type ℓ) (D : I → Type ℓ') (S : Type (ℓ ⊔ ℓ')) → (S → (i : I) × D i) → S → I
+cover_base I D S f s = (f s).0
+
+cover_base-fiber_set {ℓ ℓ'} : (I : Type ℓ)
+    → IsSet I
+    → (D : I → Type ℓ') (S : Type (ℓ ⊔ ℓ')) → IsSet S
+    → (f : S → (i : I) × D i) (i : I) → IsSet (Fiber (cover_base I D S f) i)
+cover_base-fiber_set I sI D S sS f i = Σ_set sS λ s. prop→set (sI (f s).0 i)
+
+cover_base-fiber_inh {ℓ ℓ'} : (I : Type ℓ) (D : I → Type ℓ')
+    → ((i : I) → ∥ D i ∥₁)
+    → (S : Type (ℓ ⊔ ℓ')) (f : S → (i : I) × D i) → IsSurj f
+    → (i : I) → ∥ Fiber (cover_base I D S f) i ∥₁
+cover_base-fiber_inh I D inh S f sf i =
+    ∥∥₁_elim (inh i) ∥∥₁_prop λ d. ∥∥₁_map (sf (i, d)) λ fb. (fb.0, ap (λ z. z.0) fb.1)
+
+pub ac_sc→ACtype {ℓ ℓ'} : Ac {ℓ, ℓ ⊔ ℓ'} → SC {ℓ ⊔ ℓ'} → ACtype {ℓ, ℓ'}
+ac_sc→ACtype choice cover I sI D inh =
+    ∥∥₁_elim (cover ((i : I) × D i)) ∥∥₁_prop λ c. from_cover c.0 c.1 c.2 c.3
+  where
+    from_cover :
+        (S : Type (ℓ ⊔ ℓ')) → IsSet S → (f : S → (i : I) × D i) → IsSurj f → ∥ ((i : I) → D i) ∥₁
+    from_cover S sS f sf =
+        ∥∥₁_map
+          (choice I sI (Fiber (cover_base I D S f)) (cover_base-fiber_set I sI D S sS f)
+            (cover_base-fiber_inh I D inh S f sf))
+          λ σ i. subst D (σ i).1 (f (σ i).0).1
+
+-- ACtype gives small set covers. Cover A by its set of components
+-- T = ∥ A ∥₂, through a mere choice of a point in each component.
+pub ACtype→SC {ℓ} : ACtype {ℓ, ℓ} → SC {ℓ}
+ACtype→SC h A =
+    ∥∥₁_map (h ∥ A ∥₂ ∥∥₂_set (Fiber ∣◌∣₂) component_inh)
+      λ σ. (∥ A ∥₂, ∥∥₂_set, λ t. (σ t).0, surj σ)
+  where
+    surj : (σ : (t : ∥ A ∥₂) → Fiber ∣◌∣₂ t) → IsSurj λ t. (σ t).0
+    surj σ a = ∥∥₁_map (∥∥₂_effective (σ ∣ a ∣₂).1) λ p. (∣ a ∣₂, p)
+
+-- Set choice gives excluded middle (Diaconescu; HoTT Book Theorem 10.1.14).
+-- For a proposition P, quotient Bool by "equal, or P". A mere section of the
+-- quotient map decides whether the classes of true and false agree, which is P.
+mod _ {ℓ} (P : Type ℓ) (hP : IsProp P) where
+  abbrev Rel : Bool → Bool → Type ℓ
+  Rel x y = ∥ ((x ≡ y) ⊎ P) ∥₁
+
+  Rel-prop : (x y : Bool) → IsProp (Rel x y)
+  Rel-prop x y = ∥∥₁_prop
+
+  combine : {x y z : Bool} → (x ≡ y) ⊎ P → (y ≡ z) ⊎ P → (x ≡ z) ⊎ P
+  combine (inl p) (inl q) = inl (p ∙ q)
+  combine (inl p) (inr h) = inr h
+  combine (inr h) e = inr h
+
+  Rel-equivalence : Equivalence Rel
+  Rel-equivalence = record {
+    refl = λ x. ∣ inl (λ i. x) ∣₁;
+    symm = λ x y r. ∥∥₁_map r λ e. flip e;
+    trans = λ x y z r s. ∥∥₁_elim r ∥∥₁_prop λ a. ∥∥₁_map s λ b. combine a b;
+  }
+    where
+      flip : {x y : Bool} → (x ≡ y) ⊎ P → (y ≡ x) ⊎ P
+      flip (inl p) = inl (sym p)
+      flip (inr h) = inr h
+
+  -- Related classes of true and false give P.
+  related→P : Rel true false → P
+  related→P r = ∥∥₁_elim r hP λ e. from e
+    where
+      from : (true ≡ false) ⊎ P → P
+      from (inl p) = absurd (true≢false p)
+      from (inr h) = h
+
+  decide : ((q : Quot Rel) → (b : Bool) × (mk b ≡ q)) → Dec P
+  decide σ = by_cases (Bool-discrete (σ (mk true)).0 (σ (mk false)).0)
+    where
+      by_cases : Dec ((σ (mk true)).0 ≡ (σ (mk false)).0) → Dec P
+      by_cases (yes e) = yes (related→P (
+            effective Rel-prop Rel-equivalence true false
+              (sym (σ (mk true)).1 ∙ ap mk e ∙ (σ (mk false)).1)))
+      by_cases (no n) = no λ h. n (ap (λ q. (σ q).0) λ i. eq true false ∣ inr h ∣₁ i)
+
+pub Ac→Lem {ℓ} : Ac {ℓ, ℓ} → Lem {ℓ}
+Ac→Lem choice P hP =
+    ∥∥₁_elim
+      (choice (Quot (Rel P hP)) Quot-set (λ q. (b : Bool) × (mk b ≡ q))
+        (λ q. Σ_set Bool-set λ b. prop→set (Quot-set (mk b) q)) exists_rep)
+      (Dec-prop hP) (decide P hP)
+
+-- Under excluded middle small sets have decidable equality.
+pub Lem→set_discrete {ℓ} : Lem {ℓ} → (A : Type ℓ) → IsSet A → Discrete A
+Lem→set_discrete lem A sA a b = lem (a ≡ b) (sA a b)

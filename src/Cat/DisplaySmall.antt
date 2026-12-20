@@ -1,0 +1,200 @@
+-- Small presentations of the displayed row fibres and of the fibres of the
+-- actual first read. No resizing: at each step remove the displayed
+-- lifts, then take a dependent sum over the preceding presentation.
+from sst.Base.ColimitFacts use Π_precomp-equiv
+from sst.Cat.DisplayElements use
+    Elements, Row, Slot, actual, coordinates, face, lower, old, point, rel, restrict, w
+from sst.Cat.DisplayMasks use Addr, G, dim, display-vertex, here, kit, older, v, vertex, vertex-bij
+from sst.Cat.DisplayRows use drop-display
+from sst.Cat.Refinement use empty
+from sst.Cat.Simplices use D₁, Fn, L, skel
+from sst.Cat.Universe use Cc, El₀, Lb, law, read₀, universe, v₀, 𝒰fam, 𝔾
+from sst.Cat.UniverseProps use
+    contr-families-along, functional-families, functional-graph, lift-equiv
+from sst.Comparison.Equivs use subst_equiv, Π_equiv
+from sst.Placement.Iteration use run
+from sst.Placement.Refinement use double
+from sst.Placement.State use State
+from sst.Placement.Step use advance, assembled, masks
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use start, start_of
+from sst.Tags.Columns use Tag, id, ◌∘◌
+from std.Equiv use
+    Fiber, IsContr, comp_equiv, comp_iso, inv_equiv, iso_to_equiv, Σ_cong_equiv_fst,
+    Σ_cong_equiv_snd, ◌≃◌
+from std.Logic use Lift
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, path_j', refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Small {ℓ} : Type (ℓ + 1) → Type (ℓ + 1)
+Small A = (T : Type ℓ) × (A ≃ T)
+
+pub pull {ℓ} : {A B : Type (ℓ + 1)} → A ≃ B → Small B → Small A
+pull e c = (c.0, comp_equiv e c.1)
+
+pub sum {ℓ} : {A : Type (ℓ + 1)} (B : A → Type (ℓ + 1))
+    → Small A
+    → ((a : A) → Small (B a))
+    → Small ((a : A) × B a)
+sum B a b = ((t : a.0) × (b ((inv_equiv a.1).0 t)).0,
+    comp_equiv (Σ_cong_equiv_snd λ x. (b x).1)
+      (inv_equiv (Σ_cong_equiv_fst (λ x. (b x).0) (inv_equiv a.1))))
+
+forget {ℓ} : {A B : Type ℓ} → IsContr A → (A × B) ≃ B
+forget h = iso_to_equiv record {
+  fun = λ p. p.1;
+  inv = λ b. (h.0, b);
+  rinv = λ _. refl;
+  linv = λ p i. (sym (h.1 p.0) i, p.1);
+}
+
+pub product {ℓ} : {I : Type 0} (P : I → Type ℓ) → Small ((i : I) → Lift {ℓ, ℓ + 1} (P i))
+product {I = I} P = ((i : I) → P i, Π_equiv λ i. lift-equiv (P i))
+
+pub paths {ℓ} : {A : Type (ℓ + 1)} (T : Type ℓ) → A ≡ Lift {ℓ, ℓ + 1} T → (x y : A) → Small (x ≡ y)
+paths T p =
+    path_j' (λ A _. (x y : A) → Small (x ≡ y))
+      (λ x y. (x.lower ≡ y.lower,
+        iso_to_equiv record {
+          fun = λ e i. (e i).lower;
+          inv = λ e i. record { lower = e i };
+          rinv = λ _. refl;
+          linv = λ _. refl;
+        }))
+      p
+
+abbrev pub depth : ℕ → ℕ → ℕ
+depth zero i = i
+depth (suc q) i = depth q (suc i)
+
+abbrev pub depth-shape : (q : ℕ) (x : Addr q) → dim zero (depth q x.i) ≡ x.m
+depth-shape zero x = x.shape
+depth-shape (suc q) x = depth-shape q (older x)
+
+abbrev pub start-addr : (q : ℕ) → Addr q → Addr zero
+start-addr q x = record { i = depth q x.i; m = x.m; shape = depth-shape q x }
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  abbrev init : State {ℓ + 1} (masks (𝔾 op))
+  unfolding run
+  init = (run op (𝔾 op) (law op) zero).at (Type ℓ)
+
+  abbrev pub at : (x : Addr zero) → Row op zero x → Tag zero x.m → Type ℓ
+  unfolding run point start_of start advance assembled
+  at x b t = b.0 ((vertex op x).0 t)
+
+  -- The vertex-level counterpart of coordinates. The projection of
+  -- the fibre path is used to read the chosen element in b's vertex.
+  pub initial : (x : Addr zero) (b : Row op zero x)
+      → Elements op zero x b ≃ ((t : Tag zero x.m) → Lift {ℓ, ℓ + 1} (at x b t))
+  unfolding run point start_of start advance assembled display-vertex comp_iso
+  initial x b =
+      let a = v op zero x.i in
+      let e =
+        drop-display (𝔾 op) (law op) init (El₀ op) op {a = double x.i} {m = suc (double x.i)} a b
+          (empty op zero zero x.i) in
+      let g = (G op zero).act {d = double x.i} {m = suc (double x.i)} a in
+      let c = Π_precomp-equiv (λ _. Type ℓ) (g, vertex-bij op x) b.0 in
+      let d = display-vertex op x in
+      comp_equiv e (
+        comp_equiv
+          (Σ_cong_equiv_snd λ u.
+            comp_equiv (λ f t. f (d.0 t),
+                Π_precomp-equiv
+                  (λ l. El₀ op (init.bank.F {d = zero} {m = suc (suc (double x.i))} l u.0)) d)
+              (Π_equiv λ t. subst_equiv (λ y. Lift {ℓ, ℓ + 1} (y ((vertex op x).0 t))) u.1))
+          (forget c))
+
+  pub initial-at :
+      unfold run point start_of start advance assembled display-vertex comp_iso in
+      (x : Addr zero) (b : Row op zero x) (z : Elements op zero x b) (t : Tag zero x.m)
+      → (initial x b).0 z t
+        ≡ subst
+            (λ y. Lift {ℓ, ℓ + 1} (y ((vertex op x).0 t)))
+            (λ i. (z.1 i).0)
+            (z.0.1 ((display-vertex op x).0 t))
+  unfolding run point start_of start advance assembled display-vertex comp_iso initial forget
+      drop-display Σ_cong_equiv_snd Π_equiv subst_equiv
+  initial-at x b z t = refl
+
+  -- Project both layers repeatedly. The second component still contains
+  -- the vertical path; fst alone would lose the transport in initial-at.
+  abbrev pub Skeleton : Addr zero → Type (ℓ + 1)
+  Skeleton x = (b : Row op zero x) × Elements op zero x b
+
+  unfoldable pub project :
+      (q : ℕ) (x : Addr q) (b : Row op q x) → Elements op q x b → Skeleton (start-addr q x)
+  project zero x b z = (b, z)
+  project (suc q) x b z = project q (older x) (old op q x b) ((coordinates op q x b).0 z).0
+
+  abbrev pub on-vertices : (x y : Addr zero) → Tag x.m y.m → Skeleton y → Skeleton x
+  on-vertices x y s p = (face op zero x y s p.0, restrict op zero x y s p.1)
+
+  pub project-face :
+      (q : ℕ) (x y : Addr q) (s : Tag x.m y.m) (b : Row op q y) (z : Elements op q y b)
+      → project q x (face op q x y s b) (restrict op q x y s z)
+        ≡ on-vertices (start-addr q x) (start-addr q y) s (project q y b z)
+  unfolding project run point advance assembled kit
+  project-face zero x y s b z = refl
+  project-face (suc q) x y s b z =
+      ap (project q (older x) (old op q x (face op (suc q) x y s b))) (lower op q x y s b z)
+      ∙ project-face q (older x) (older y) s (old op q y b) ((coordinates op q y b).0 z).0
+
+  pub small : (q : ℕ) (x : Addr q) (b : Row op q x) → Small (Elements op q x b)
+  small zero x b = pull (initial x b) (product (at x b))
+  small (suc q) x b = pull (coordinates op q x b) (
+      sum (λ z. (l : Tag (suc q) x.m) → Slot op q x b z l) (small q (older x) (old op q x b))
+        λ z. product λ l. rel op q x b l (restrict op q (here q) (older x) l z))
+
+  -- State the consequence also at the original, unpaired point.
+  pub small-Lb :
+      (q : ℕ) (b : L op (𝔾 op) (law op) (suc (double q)) (universe op (suc (double q))) zero)
+      → Small (Lb op (suc (double q)) (w op q) (universe op (suc (double q))) b)
+  small-Lb q =
+      subst
+        (λ X.
+          (b : L op (𝔾 op) (law op) (suc (double q)) X zero)
+          → Small (Lb op (suc (double q)) (w op q) X b))
+        (sym (actual op q)) (small q (here q))
+
+  initial-point : (q : ℕ) → D₁ op (𝔾 op) (law op) (double q) (point op q) ≡ point op zero
+  unfolding run D₁ point advance assembled
+  initial-point zero = refl
+  initial-point (suc q) = initial-point q
+
+  init-lift : (X : Fn op (𝔾 op) (law op) 1)
+      → X ≡ point op zero
+      → unfold run in (c : _) → (T : Type ℓ) × (X.1 c ≡ Lift {ℓ, ℓ + 1} T)
+  unfolding run point start_of start
+  init-lift X p =
+      path_j' (λ Y _. (c : _) → (T : Type ℓ) × (Y.1 c ≡ Lift {ℓ, ℓ + 1} T)) (λ c. (c id, refl)) p
+
+  mod _ (q : ℕ) (b : Row op q (here q)) where
+    abbrev pub First : Type (ℓ + 1)
+    First = Cc op (double q) (w op q) (point op q) b
+
+    pub first-lift : (T : Type ℓ) × (First ≡ Lift {ℓ, ℓ + 1} T)
+    unfolding run start_of start advance assembled Cc
+    first-lift =
+        init-lift _ (initial-point q)
+          λ t. (skel op (𝔾 op) (law op) (double q) (point op q) zero b).0 (v₀ _ ∘ t)
+
+    abbrev pub read : Elements op q (here q) b → First
+    read z =
+        subst (Cc op (double q) (w op q) (point op q)) z.1
+          (read₀ op (double q) (w op q) (point op q) z.0)
+
+    pub fibre : (a : First) → Small (Fiber read a)
+    fibre a =
+        sum (λ z. read z ≡ a) (small q (here q) b) λ z. paths first-lift.0 first-lift.1 (read z) a
+
+    abbrev pub Relation : Type (ℓ + 1)
+    Relation = 𝒰fam op (double q) (w op q) (point op q) b
+
+    pub sections : Relation ≃ ((a : First) → (fibre a).0)
+    sections = comp_equiv (functional-families read) (Π_equiv λ a. contr-families-along (fibre a).1)
+
+    pub graph : (R : Relation) (z : Elements op q (here q) b)
+        → R.0 z ≃ (sections.0 R (read z) ≡ (fibre (read z)).1.0 (z, refl))
+    unfolding sections Π_equiv comp_iso
+    graph R z = functional-graph read R z (fibre (read z)).1

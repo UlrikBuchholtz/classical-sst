@@ -1,0 +1,198 @@
+-- Refinement with varying grades. Keep one line at each cutoff, so a
+-- single projection of the new line exposes the old boundary and slots.
+from sst.Placement.Refinement use
+    Action, Comp, Image, Tet, before-display, double, evens, forget, image, names, part, pull, rows,
+    selected, tet-prop
+from sst.Placement.State use Bank, Moves, Placements, State, Vertices, moves-contr
+from sst.Placement.Step use
+    Grades, Laws, advance, assembled, c⁺, masks, shift, shift-laws, ρ⁺, ρ⁺-slot
+from sst.Placement.Supply use AdequateAt, Operation
+from std.Equiv use IsEquiv, IsEquiv-prop, contr→prop, id_equiv, ◌≃◌
+from std.HLevel use prop→path_p, Π_prop
+from std.HProp use IsSet-prop
+from std.Nat use suc, zero, ℕ
+from std.Path use PathP, ◌≡◌
+
+-- A parameter map at the Columns end, just as in Refines.
+abbrev pub Link {ℓ} :
+    (G H : Grades) → G ≡ H → State {ℓ} (masks G) → State {ℓ} (masks H) → Type (ℓ + 2)
+Link G H g D C =
+    (T : Type (ℓ + 1)) × (p : T → C.system.Θ) × PathP (λ i. Image (g i)) (image G D)
+      (pull H (image H C) T p)
+
+abbrev pub Slots {ℓ} : (G : Grades) (b : Bank {ℓ} (masks G)) → (b.L zero → Type ℓ) → ℕ → Type ℓ
+Slots G b E m = (x : b.L (suc m)) × ((s : G.T zero (suc m)) → E (b.F s x))
+
+-- A display step adds empty products. Glue its projections directly
+-- onto the incoming line; in particular the right hand row of V varies.
+mod _ {ℓ} (G : Grades) (law : Laws G) (op : Operation {ℓ}) (S : State {ℓ} (masks G))
+    (B : S.bank.L zero → Type ℓ) (void : (m : ℕ) → G.T zero (suc (double m)) → ⊥) (H : Grades)
+    (g : evens (shift G) ≡ H) (C : State {ℓ} (masks H))
+    (r : Link (evens (shift G)) H g (part G (λ m. suc (double m)) S) C) where
+  abbrev pub D : State {ℓ} (masks (evens (shift G)))
+  D = part (shift G) double (advance G law S B op)
+
+  abbrev pub row : (m : ℕ) → D.bank.L m ≃ S.bank.L (suc (double m))
+  row = rows G law S B op double void
+
+  abbrev pub L : (i : 𝕀) → ℕ → Type ℓ
+  L i m = V i (D.bank.L m) ((r.2 i).0.L m) (row m)
+
+  abbrev pub param : (i : 𝕀) → D.system.Θ → (r.2 i).1.Θ
+  param i t = coe 0 i (j. (r.2 j).1.Θ) (forget G law S B op double void t)
+
+  abbrev pub name : (t : D.system.Θ) (m : ℕ) → D.system.A t m ≃ (r.2 0).1.A (param 0 t) m
+  name = names G law S B op double void
+
+  abbrev pub A : (i : 𝕀) → D.system.Θ → ℕ → Type ℓ
+  A i t m = V i (D.system.A t m) ((r.2 i).1.A (param i t) m) (name t m)
+
+  abbrev pub f : (i : 𝕀) → Action (g i) D.system.Θ (A i)
+  unfolding advance assembled
+  f i t d m s x = vin i (D.system.f t s x) ((r.2 i).1.f (param i t) s (vproj i x (name t m)))
+
+  abbrev pub c : (i : 𝕀) → Comp (g i) D.system.Θ (A i) (f i)
+  unfolding advance assembled c⁺
+  c i t k d m s l x j =
+      vin i (D.system.c t s l x j) ((r.2 i).1.c (param i t) s l (vproj i x (name t m)) j)
+
+  abbrev pub skip : Link (evens (shift G)) H g D C
+  unfolding advance assembled ρ⁺ c⁺
+  skip = (D.system.Θ, λ t. r.1 (param 1 t),
+      λ i.
+        (record {
+          L = L i;
+          F = λ {d} {m} s x. vin i (D.bank.F s x) ((r.2 i).0.F s (vproj i x (row m)));
+        },
+          record {
+            Θ = D.system.Θ;
+            A = A i;
+            α = λ t {m} x. vin i (D.system.α t x) ((r.2 i).1.α (param i t) (vproj i x (name t m)));
+            f = λ t {d} {m}. f i t d m;
+            ρ = λ t {d} {m} s x j.
+                vin i (D.system.ρ t s x j) ((r.2 i).1.ρ (param i t) s (vproj i x (name t m)) j);
+            c = λ t {k} {d} {m}. c i t k d m;
+            tet = λ t {n} {k} {d} {m}.
+                prop→path_p (λ j. Tet (g j) D.system.Θ (A j) (f j) (c j))
+                  (tet-prop H D.system.Θ (A 1) (f 1) (c 1) λ u. C.names (r.1 (param 1 u)))
+                  (λ u n' k' d' m'. D.system.tet u {n = n'} {k = k'} {d = d'} {m = m'})
+                  (λ u n' k' d' m'.
+                    C.system.tet (r.1 (param 1 u)) {n = n'} {k = k'} {d = d'} {m = m'})
+                  i t n k d m;
+          }))
+
+  -- The row projection works for any incoming line.
+  abbrev pub project : (m : ℕ) (i : 𝕀) → (skip.2 i).0.L m → (r.2 i).0.L m
+  unfolding advance assembled ρ⁺ c⁺
+  project m i x = vproj i x (row m)
+
+  abbrev pub projection :
+      (m : ℕ) → PathP (λ i. (skip.2 i).0.L m ≃ (r.2 i).0.L m) (row m) (id_equiv (C.bank.L m))
+  unfolding advance assembled ρ⁺ c⁺
+  projection m i = (project m i,
+      prop→path_p (λ j. IsEquiv (project m j)) (IsEquiv-prop _) (row m).1 (id_equiv (C.bank.L m)).1
+        i)
+
+-- A base step. Interpolate the restricted and pulled moves *including*
+-- their certificates. Only the witnesses needed for contraction travel
+-- by coercion; the right-hand proofs of sethood are those of C.
+mod _ {ℓ} (G : Grades) (law : Laws G) (op : Operation {ℓ}) (S : State {ℓ} (masks G))
+    (E : S.bank.L zero → Type ℓ) (H : Grades) (laws : Laws H) (g : evens G ≡ H)
+    (C : State {ℓ} (masks H)) (r : Link (evens G) H g (part G double S) C) where
+  abbrev pub carry : (i : 𝕀) → (r.2 i).0.L zero → Type ℓ
+  carry i = coe 0 i (j. (r.2 j).0.L zero → Type ℓ) E
+
+  abbrev pub st : (i : 𝕀) → State {ℓ} (masks (g i))
+  st i = record {
+    bank = (r.2 i).0;
+    system = (r.2 i).1;
+    names =
+        prop→path_p (λ j. (t : (r.2 j).1.Θ) (m : ℕ) → IsSet ((r.2 j).1.A t m))
+          (Π_prop λ t. Π_prop λ m. IsSet-prop) (λ t m. S.names t (double m))
+          (λ t m. C.names (r.1 t) m) i;
+    vertices = coe 0 i (j. Vertices (masks (g j)) (r.2 j).0 (r.2 j).1) (part G double S).vertices;
+    adequate =
+        coe 0 i
+          (j.
+            (m : ℕ) (x : (r.2 j).0.L m)
+            → AdequateAt {ℓ, ℓ + 1} (Placements (masks (g j)) (r.2 j).0 (r.2 j).1 m x))
+          (part G double S).adequate;
+  }
+
+  abbrev pub move : (i : 𝕀) → Moves (masks (g i)) (r.2 i).0 (r.2 i).1
+  move i =
+      prop→path_p (λ j. Moves (masks (g j)) (r.2 j).0 (r.2 j).1)
+        (contr→prop (moves-contr (masks H) (r.2 1).0 (r.2 1).1 (st 1).adequate))
+        (selected G law op S E) (v.0, λ a t x. v.1 a (r.1 t) x) i
+    where
+      v : Moves (masks H) C.bank C.system
+      v = (moves-contr (masks H) C.bank C.system C.adequate).0
+
+  abbrev pub moving : (i : 𝕀) → State {ℓ} (masks (shift (g i)))
+  moving i = assembled (g i) (coe 1 i (j. Laws (g j)) laws) (st i) (carry i) op (move i)
+
+  abbrev pub target : State {ℓ} (masks (shift H))
+  target = advance H laws C (carry 1) op
+
+  abbrev pub p : (moving 1).system.Θ → target.system.Θ
+  unfolding advance assembled
+  p t = (r.1 t.0, t.1)
+
+  abbrev pub coherence : (i : 𝕀) → Type (ℓ + 1)
+  coherence i =
+      Tet (shift (g i)) (moving i).system.Θ (moving i).system.A (λ u d m s. (moving i).system.f u s)
+        λ u k d m s l. (moving i).system.c u s l
+
+  abbrev pub renew :
+      Link (shift (evens G)) (shift H) (λ i. shift (g i)) (before-display G law op S E) target
+  unfolding advance assembled ρ⁺ ρ⁺-slot c⁺
+  renew = ((moving 1).system.Θ, p,
+      λ i. ((moving i).bank,
+        record (moving i).system {
+          tet = λ t {n} {k} {d} {m}.
+              prop→path_p coherence
+                (tet-prop (shift H) (moving 1).system.Θ (moving 1).system.A
+                  (λ u d' m' s. (moving 1).system.f u s)
+                  (λ u k' d' m' s l. (moving 1).system.c u s l) (moving 1).names)
+                (λ u n' k' d' m' s l a. (before-display G law op S E).system.tet u s l a)
+                (λ u n' k' d' m' s l a. target.system.tet (p u) s l a) i t n k d m;
+        }))
+
+  mod _ (B : (advance G law S E op).bank.L zero → Type ℓ)
+      (void : (m : ℕ) → G.T (suc zero) (suc (suc (double m))) → ⊥) where
+    abbrev pub after : State {ℓ} (masks (shift (evens G)))
+    after =
+        part (shift (shift G)) double
+          (advance (shift G) (shift-laws G law) (advance G law S E op) B op)
+
+    unfoldable pub pair : Link (shift (evens G)) (shift H) (λ i. shift (g i)) after target
+    pair =
+        skip (shift G) (shift-laws G law) op (advance G law S E op) B void (shift H)
+          (λ i. shift (g i)) target renew
+
+    abbrev pub first : (m : ℕ) → after.bank.L m ≃ Slots (evens G) (part G double S).bank E m
+    unfolding advance assembled
+    first = rows (shift G) (shift-laws G law) (advance G law S E op) B op double void
+
+    -- The *same* old bank (r.2 i).0 determines the old row and every
+    -- slot, including restriction along the varying masks (g i).T.
+    unfoldable pub coordinates : (m : ℕ)
+        → unfold advance assembled in
+          PathP
+            (λ i. (pair.2 i).0.L m ≃ Slots (g i) (r.2 i).0 (carry i) m)
+            (first m)
+            (id_equiv (target.bank.L m))
+    unfolding pair advance assembled ρ⁺ ρ⁺-slot c⁺
+    coordinates m i =
+        projection (shift G) (shift-laws G law) op (advance G law S E op) B void (shift H)
+          (λ j. shift (g j)) target renew m i
+
+    pub last-slot : (m : ℕ)
+        → unfold advance assembled in
+          PathP
+            (λ i. (x : (pair.2 i).0.L m) (s : (g i).T zero (suc m))
+              → carry i ((r.2 i).0.F s ((coordinates m i).0 x).0))
+            (λ x s. x.0.1 s)
+            λ x s. x.1 s
+    unfolding advance assembled
+    last-slot m i x s = ((coordinates m i).0 x).1 s

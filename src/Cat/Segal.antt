@@ -1,0 +1,574 @@
+-- sst.Cat.Segal — semi-Segal types and (∞,1)-categories.
+-- The supply operation is a parameter.
+--
+-- * The décalage map `seg n X : Top (n+2) X → Dec n X`, an edge 01 followed
+--   by the face d₀, with the path "target of the edge = vertex 0 of d₀", at
+--   a variable height n; `IsSemiSegal X = Π n, IsEquiv (seg n (X (n+2)))`,
+--   a proposition. The face d₀ and vertex 0 are masks and vertices of the
+--   stage's own grades (`d₀`, `v₀ᵍ`, by recursion on the stage), so the
+--   grades path is never used; the vertex path is a conversion at each
+--   stage (`vrowD-face`, `vrowD-skel`, `d₀-v₀`). This construction
+--   is independent of the comparison with ordered faces.
+-- * The level-2 data (A₀, A₁, A₂) of a 2-truncation, read through c₀, c₁
+--   (`level2-reading`: they are the image in R₂), and IsNeutral,
+--   IsComplete from sst.Cat.Level2.
+-- * Agreement at height 2 (`seg₀↔inner`): seg 0 is an equivalence iff
+--   CK's InnerSegal₂ holds for that data. The proof compares the run form
+--   with B₂'s form by the forward maps of vertices₁ and edges₂, so only
+--   conversions at stage 1 are used.
+-- * Cat∞, IsGpd and the groupoid characterization proved in
+--   sst.Cat.Groupoids. Here we prove its target-map condition.
+
+from sst.Base.ColimitFacts use IsEquiv-htpy
+from sst.Cat.Level2 use
+    InnerSegal₂, IsComplete as IsComplete₂, IsComplete-prop as IsComplete₂-prop,
+    IsNeutral as IsNeutral₂, IsNeutral-prop as IsNeutral₂-prop, equiv-contr, equiv-contr⁻, Λ²₁,
+    Λ²₁-fill
+from sst.Cat.Simplices use D₁, Fn, G, L, R, SST, Top, face, lawc, skel, skel₁, up, 𝔾c
+from sst.Comparison.Equivs use back, ×_equiv, Σ_over
+from sst.Comparison.Faces use L₁, edge-values, edges₂, flatten₂, triangle-vertices, vertices₁
+from sst.Comparison.Run use c₀, c₁, e₀
+from sst.Placement.Iteration use columns_program, program, run
+from sst.Placement.Step use advance, assembled
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use start, start_of
+from sst.Tags.Columns use Tag, ◌∘◌
+from sst.Tags.Tuples use ordering
+from sst.Target use B₁, B₂, families_equiv, next_comparison
+from std.Equiv use
+    Fiber, IsEquiv, IsEquiv-prop, comp_equiv, comp_iso, equiv_to_iso, id_equiv, inv_equiv,
+    iso_to_equiv, Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.HLevel use ×_prop, Π_prop
+from std.Nat use suc, zero, ℕ
+from std.Path use
+    ap, path_j', refl, refl_∙, subst, subst_refl, subst⁻¹, subst⁻¹_refl, sym, sym_refl, ◌∙◌, ◌≡◌
+
+-- ── Literal tags at a variable shape
+
+-- The face d₀ (omit vertex 0) of shape k+1 in shape k+2.
+abbrev pub δ₀ : (k : ℕ) → Tag (suc k) (suc (suc k))
+δ₀ k = record { bits = λ v. v.1; tests = λ R x h. h.2 }
+
+-- Vertex 0 of shape k.
+abbrev pub ν₀ : (k : ℕ) → Tag zero (suc k)
+ν₀ k = record { bits = λ v. v.0; tests = λ R x h. h.0 }
+
+-- The edge 01 of shape k+2.
+abbrev pub ε₀₁ : (k : ℕ) → Tag (suc zero) (suc (suc k))
+ε₀₁ k = record { bits = λ v. (v.0, v.1.0); tests = λ R x h. (h.0, h.1.0, h.2.0) }
+
+-- The target vertex of an edge.
+abbrev pub ν₁ : Tag zero (suc zero)
+ν₁ = record { bits = λ v. v.1; tests = λ R x h. h.2 }
+
+-- Vertex 1 of shape k+2, seen as the target of the edge 01 and as vertex 0
+-- of the face d₀.
+pub vertex₁ : (k : ℕ) → δ₀ k ∘ ν₀ k ≡ ε₀₁ k ∘ ν₁
+vertex₁ k = refl
+
+-- ── Small lemmas on equivalences
+
+pub comp-IsEquiv {ℓ ℓ' ℓ''} : {A : Type ℓ} {B : Type ℓ'} {C : Type ℓ''} (f : A → B) (g : B → C)
+    → IsEquiv f
+    → IsEquiv g
+    → IsEquiv λ a. g (f a)
+unfolding comp_iso
+comp-IsEquiv f g ef eg = (comp_equiv (f, ef) (g, eg)).1
+
+pub cancel-left {ℓ ℓ' ℓ''} : {A : Type ℓ} {B : Type ℓ'} {C : Type ℓ''} (e : B ≃ C) (f : A → B)
+    → IsEquiv (λ a. e.0 (f a))
+    → IsEquiv f
+cancel-left e f h =
+    IsEquiv-htpy (λ a. (equiv_to_iso e).inv (e.0 (f a))) f (λ a. (equiv_to_iso e).linv (f a))
+      (comp-IsEquiv (λ a. e.0 (f a)) (equiv_to_iso e).inv h (inv_equiv e).1)
+
+pub cancel-right {ℓ ℓ' ℓ''} : {A : Type ℓ} {B : Type ℓ'} {C : Type ℓ''} (e : A ≃ B) (g : B → C)
+    → IsEquiv (λ a. g (e.0 a))
+    → IsEquiv g
+cancel-right e g h =
+    IsEquiv-htpy (λ b. g (e.0 ((equiv_to_iso e).inv b))) g (λ b. ap g ((equiv_to_iso e).rinv b))
+      (comp-IsEquiv (equiv_to_iso e).inv (λ a. g (e.0 a)) (inv_equiv e).1 h)
+
+-- The based fibre: pairs (k', c) with a path k' ≡ k are the elements of C k.
+mod _ {ℓ κ} {K : Type ℓ} (C : K → Type κ) (k : K) where
+  based-linv : (x : K) (p : x ≡ k) (c : C x)
+      → ◌≡◌ {A = (k' : K) × C k' × (k' ≡ k)} (k, subst C p c, refl) (x, c, p)
+  based-linv x p c =
+      path_j'
+        (λ x' p'.
+          (c' : C x') → ◌≡◌ {A = (k' : K) × C k' × (k' ≡ k)} (k, subst C p' c', refl) (x', c', p'))
+        (λ c' i. (k, subst_refl C c' i, refl)) p c
+
+  pub based-fibre : ((k' : K) × C k' × (k' ≡ k)) ≃ C k
+  based-fibre = iso_to_equiv record {
+    fun = λ w. subst C w.2 w.1;
+    inv = λ c. (k, c, refl);
+    rinv = λ c. subst_refl C c;
+    linv = λ w. based-linv w.0 w.2 w.1;
+  }
+
+-- ── 2-truncations and their level-2 data (generic, no run)
+--
+-- The level-2 data are read through c₀ and c₁ (Comparison.Run: c₀ X =
+-- vertices₁ X, c₁ p = edges₂ p.0 p.1). The edges of A₂ are in B₂'s order
+-- 01, 02, 12.
+
+mod _ {ℓ} where
+  -- 2-truncations, in the form that Fn 2 has by conversion.
+  abbrev pub Tr₂ : Type (ℓ + 1)
+  Tr₂ = (Y : (X : Type ℓ) × ((Tag zero (suc zero) → X) → Type ℓ)) × (L₁ Y.0 Y.1 → Type ℓ)
+
+  abbrev pub A₀ : Tr₂ → Type ℓ
+  A₀ Z = Z.0.0
+
+  abbrev pub A₁ : (Z : Tr₂) → A₀ Z → A₀ Z → Type ℓ
+  A₁ Z x y = Z.0.1 ((equiv_to_iso (vertices₁ Z.0.0)).inv (x, y))
+
+  abbrev pub A₂ : (Z : Tr₂) (x y z : A₀ Z) → A₁ Z x y → A₁ Z x z → A₁ Z y z → Type ℓ
+  A₂ Z x y z f h g = Z.1 ((equiv_to_iso (edges₂ Z.0.0 Z.0.1)).inv (x, y, z, f, h, g))
+
+mod _ {ℓ} (Z : Tr₂ {ℓ}) where
+  -- ── Height 2 in run form: the décalage map of a triangle
+
+  abbrev pub Edge : Type ℓ
+  Edge = (b : Tag zero (suc zero) → Z.0.0) × Z.0.1 b
+
+  abbrev pub Dec₂ : Type ℓ
+  Dec₂ = (e : Edge) × ((τ : Edge) × (e.0 ν₁ ≡ τ.0 (ν₀ zero)))
+
+  abbrev pub Top₂ : Type ℓ
+  Top₂ = (b : L₁ Z.0.0 Z.0.1) × Z.1 b
+
+  -- The inner horn of a triangle's boundary: the edges 01 and 12.
+  abbrev pub horn : L₁ Z.0.0 Z.0.1 → Dec₂
+  horn b =
+      ((λ v. b.0 (ε₀₁ zero ∘ v), b.1 (ε₀₁ zero)), ((λ v. b.0 (δ₀ zero ∘ v), b.1 (δ₀ zero)), refl))
+
+  abbrev pub seg₂ : Top₂ → Dec₂
+  seg₂ σ = horn σ.0
+
+  -- ── The same in B₂-form
+
+  abbrev pub Λ : Type ℓ
+  Λ = Λ²₁ (A₀ Z) (A₁ Z) (A₂ Z)
+
+  abbrev pub TopB : Type ℓ
+  TopB = (β : B₂ (Z.0.0, λ b. A₁ Z b.0 b.1)) × A₂ Z β.0 β.1 β.2 β.3 β.4 β.5
+
+  abbrev pub segB : TopB → Λ
+  segB w = (w.0.0, w.0.1, w.0.2, w.0.3, w.0.5)
+
+  -- The fibres of segB are the fillers of inner horns.
+  pub segB-fibre :
+      (k : Λ) → Fiber segB k ≃ Λ²₁-fill (A₀ Z) (A₁ Z) (A₂ Z) {x = k.0} {y = k.1} {z = k.2} k.3 k.4
+  segB-fibre k =
+      comp_equiv
+        (iso_to_equiv record {
+          fun = λ u. ((u.0.0.0, u.0.0.1, u.0.0.2, u.0.0.3, u.0.0.5), (u.0.0.4, u.0.1), u.1);
+          inv = λ w. (((w.0.0, w.0.1, w.0.2, w.0.3, w.1.0, w.0.4), w.1.1), w.2);
+          rinv = λ w. refl;
+          linv = λ u. refl;
+        })
+        (based-fibre
+          (λ k'. Λ²₁-fill (A₀ Z) (A₁ Z) (A₂ Z) {x = k'.0} {y = k'.1} {z = k'.2} k'.3 k'.4) k)
+
+  pub segB-equiv↔inner :
+      (IsEquiv segB → InnerSegal₂ (A₀ Z) (A₁ Z) (A₂ Z))
+      × (InnerSegal₂ (A₀ Z) (A₁ Z) (A₂ Z) → IsEquiv segB)
+  segB-equiv↔inner = (λ e x y z f g. equiv-contr (segB-fibre (x, y, z, f, g)) (e (x, y, z, f, g)),
+      λ s k. equiv-contr⁻ (segB-fibre k) (s k.0 k.1 k.2 k.3 k.4))
+
+  -- ── Comparing the two
+
+  abbrev pub inv₀ : Z.0.0 × Z.0.0 → Tag zero (suc zero) → Z.0.0
+  inv₀ = (equiv_to_iso (vertices₁ Z.0.0)).inv
+
+  abbrev pub EdgeB : Type ℓ
+  EdgeB = (xy : Z.0.0 × Z.0.0) × Z.0.1 (inv₀ xy)
+
+  abbrev pub DecB : Type ℓ
+  DecB = (e : EdgeB) × ((τ : EdgeB) × (e.0.1 ≡ τ.0.0))
+
+  unfoldable pub edge-equiv : Edge ≃ EdgeB
+  edge-equiv = Σ_over (λ xy. Z.0.1 (inv₀ xy)) (vertices₁ Z.0.0) (back (vertices₁ Z.0.0) Z.0.1)
+
+  unfoldable pub dec-step₁ : Dec₂ ≃ DecB
+  unfolding edge-equiv Σ_over Σ_cong_equiv_fst Σ_cong_equiv_snd comp_iso vertices₁ ordering
+  dec-step₁ =
+      Σ_over (λ e'. (τ : EdgeB) × (e'.0.1 ≡ τ.0.0)) edge-equiv
+        λ e.
+          Σ_over (λ τ'. (edge-equiv.0 e).0.1 ≡ τ'.0.0) edge-equiv
+            λ τ. id_equiv (e.0 ν₁ ≡ τ.0 (ν₀ zero))
+
+  pub dec-linv : (x z b : Z.0.0) (g : A₁ Z b z) (a : Z.0.0) (p : a ≡ b) (f : A₁ Z x a)
+      → ◌≡◌ {A = DecB}
+          (((x, a), f), (((a, z), subst⁻¹ (λ y. A₁ Z y z) p g), refl))
+          (((x, a), f), (((b, z), g), p))
+  dec-linv x z b g a p f =
+      path_j'
+        (λ a' p'.
+          (f' : A₁ Z x a')
+          → ◌≡◌ {A = DecB} (((x, a'), f'), (((a', z), subst⁻¹ (λ y. A₁ Z y z) p' g), refl))
+              (((x, a'), f'), (((b, z), g), p')))
+        (λ f' i. (((x, b), f'), (((b, z), subst⁻¹_refl (λ y. A₁ Z y z) g i), refl))) p f
+
+  unfoldable pub dec-step₂ : DecB ≃ Λ
+  dec-step₂ = iso_to_equiv record {
+    fun = λ w. (w.0.0.0, w.0.0.1, w.1.0.0.1, w.0.1, subst⁻¹ (λ y. A₁ Z y w.1.0.0.1) w.1.1 w.1.0.1);
+    inv = λ k. (((k.0, k.1), k.3), (((k.1, k.2), k.4), refl));
+    rinv = λ k i. (k.0, k.1, k.2, k.3, subst⁻¹_refl (λ y. A₁ Z y k.2) k.4 i);
+    linv = λ w. dec-linv w.0.0.0 w.1.0.0.1 w.1.0.0.0 w.1.0.1 w.0.0.1 w.1.1 w.0.1;
+  }
+
+  abbrev pub c' : Dec₂ ≃ Λ
+  c' = comp_equiv dec-step₁ dec-step₂
+
+  unfoldable pub Φ : Top₂ ≃ TopB
+  Φ =
+      Σ_over (λ β. A₂ Z β.0 β.1 β.2 β.3 β.4 β.5) (edges₂ Z.0.0 Z.0.1)
+        (back (edges₂ Z.0.0 Z.0.1) Z.1)
+
+  pub square : (σ : Top₂) → c'.0 (seg₂ σ) ≡ segB (Φ.0 σ)
+  unfolding comp_iso dec-step₁ dec-step₂ edge-equiv Σ_over Σ_cong_equiv_fst Σ_cong_equiv_snd
+      vertices₁ ordering Φ edges₂ flatten₂ edge-values triangle-vertices ×_equiv back
+  square σ =
+      ap (λ q. ((segB (Φ.0 σ)).0, (segB (Φ.0 σ)).1, (segB (Φ.0 σ)).2, (segB (Φ.0 σ)).3, q))
+        (subst⁻¹_refl (λ y. A₁ Z y (segB (Φ.0 σ)).2) (segB (Φ.0 σ)).4)
+
+  pub seg₂↔segB : (IsEquiv seg₂ → IsEquiv segB) × (IsEquiv segB → IsEquiv seg₂)
+  seg₂↔segB =
+      (λ e. cancel-right Φ segB (
+          IsEquiv-htpy (λ σ. c'.0 (seg₂ σ)) (λ σ. segB (Φ.0 σ)) square
+            (comp-IsEquiv seg₂ c'.0 e c'.1)),
+        λ e. cancel-left c' seg₂ (
+          IsEquiv-htpy (λ σ. segB (Φ.0 σ)) (λ σ. c'.0 (seg₂ σ)) (λ σ. sym (square σ))
+            (comp-IsEquiv Φ.0 segB Φ.1 e)))
+
+  -- Height 2: the décalage map is an equivalence iff the inner Segal
+  -- condition holds (CK Def 3.5(2)) for the data read through c₀, c₁.
+  pub seg₂↔inner :
+      (IsEquiv seg₂ → InnerSegal₂ (A₀ Z) (A₁ Z) (A₂ Z))
+      × (InnerSegal₂ (A₀ Z) (A₁ Z) (A₂ Z) → IsEquiv seg₂)
+  seg₂↔inner = (λ e. segB-equiv↔inner.0 (seg₂↔segB.0 e), λ s. seg₂↔segB.1 (segB-equiv↔inner.1 s))
+
+  -- ── Completeness with all edges neutral: the target map is an equivalence
+
+  abbrev pub tgtE : Edge → Z.0.0
+  tgtE e = e.0 ν₁
+
+  unfoldable pub tgt-fibre₁ : (x : Z.0.0) → Fiber tgtE x ≃ ((e' : EdgeB) × (e'.0.1 ≡ x))
+  unfolding edge-equiv Σ_over Σ_cong_equiv_fst Σ_cong_equiv_snd comp_iso vertices₁ ordering
+  tgt-fibre₁ x = Σ_over (λ e'. e'.0.1 ≡ x) edge-equiv λ e. id_equiv (e.0 ν₁ ≡ x)
+
+  pub tgt-fibre : (x : Z.0.0) → Fiber tgtE x ≃ ((y : A₀ Z) × A₁ Z y x)
+  tgt-fibre x = comp_equiv (tgt-fibre₁ x) (
+      comp_equiv
+        (iso_to_equiv record {
+          fun = λ u. (u.0.0.0, (u.0.0.1, u.0.1, u.1));
+          inv = λ w. (((w.0, w.1.0), w.1.1), w.1.2);
+          rinv = λ w. refl;
+          linv = λ u. refl;
+        })
+        (Σ_cong_equiv_snd λ y. based-fibre (λ x'. A₁ Z y x') x))
+
+  pub neutral-forget :
+      ((x y : A₀ Z) (e : A₁ Z x y) → IsNeutral₂ (A₀ Z) (A₁ Z) (A₂ Z) e)
+      → (x : A₀ Z)
+      → ((y : A₀ Z) × (e : A₁ Z y x) × IsNeutral₂ (A₀ Z) (A₁ Z) (A₂ Z) e) ≃ ((y : A₀ Z) × A₁ Z y x)
+  neutral-forget n x = iso_to_equiv record {
+    fun = λ w. (w.0, w.1);
+    inv = λ w. (w.0, w.1, n w.0 x w.1);
+    rinv = λ w. refl;
+    linv = λ w i. (w.0, w.1, IsNeutral₂-prop (A₀ Z) (A₁ Z) (A₂ Z) w.1 (n w.0 x w.1) w.2 i);
+  }
+
+  pub complete→tgt-equiv :
+      IsComplete₂ (A₀ Z) (A₁ Z) (A₂ Z)
+      → ((x y : A₀ Z) (e : A₁ Z x y) → IsNeutral₂ (A₀ Z) (A₁ Z) (A₂ Z) e)
+      → IsEquiv tgtE
+  complete→tgt-equiv cpl n x = equiv-contr⁻ (tgt-fibre x) (equiv-contr (neutral-forget n x) (cpl x))
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  -- ── The face d₀ and vertex 0 at stage n, as masks and vertices of (G n)
+  -- themselves (no grades path): by recursion on the stage, the literal
+  -- tag at stage 0.
+
+  unfoldable pub d₀ : (n m : ℕ) → (G op (𝔾c op) (lawc op) n).T m (suc m)
+  unfolding run
+  d₀ zero m = δ₀ m
+  d₀ (suc n) m = d₀ n (suc m)
+
+  unfoldable pub v₀ᵍ : (n m : ℕ) → (G op (𝔾c op) (lawc op) n).P m
+  unfolding run
+  v₀ᵍ zero m = ν₀ m
+  v₀ᵍ (suc n) m = v₀ᵍ n (suc m)
+
+  -- Vertices of stage k+1 seen at stage 1 (the identity at each numeral).
+  unfoldable pub liftP₁ : (k : ℕ) {m : ℕ}
+      → (G op (𝔾c op) (lawc op) (suc k)).P m
+      → (G op (𝔾c op) (lawc op) (suc zero)).P (up op (𝔾c op) (lawc op) m k)
+  unfolding run up
+  liftP₁ zero v = v
+  liftP₁ (suc k) v = liftP₁ k v
+
+  -- Vertex 0 of d₀ is vertex 1, at every stage.
+  unfoldable pub d₀-v₀ : (n m : ℕ)
+      → unfold run in
+        liftP₁ n ((G op (𝔾c op) (lawc op) n).act (d₀ n m) (v₀ᵍ n m))
+        ≡ ε₀₁ (up op (𝔾c op) (lawc op) m n) ∘ ν₁
+  unfolding run up d₀ v₀ᵍ liftP₁
+  d₀-v₀ zero m = refl
+  d₀-v₀ (suc n) m = d₀-v₀ n (suc m)
+
+  -- ── Vertices of rows, valued in the vertices of the 1-skeleton
+
+  unfoldable pub vrowD : (n : ℕ)
+      → unfold run in
+        (X : Fn op (𝔾c op) (lawc op) (suc n)) (m : ℕ)
+        → L op (𝔾c op) (lawc op) n X.0 m
+        → (G op (𝔾c op) (lawc op) n).P m
+        → (D₁ op (𝔾c op) (lawc op) n X).0
+  unfolding run advance assembled start_of start D₁
+  vrowD zero X m x = x
+  vrowD (suc n) X m u = vrowD n X.0 (suc m) u.0
+
+  unfoldable pub vrowD-face : (n : ℕ) {d m : ℕ}
+      → unfold run in
+        (X : Fn op (𝔾c op) (lawc op) (suc n)) (s : (G op (𝔾c op) (lawc op) n).T d m)
+        (x : L op (𝔾c op) (lawc op) n X.0 m)
+        → vrowD n X d (R op (𝔾c op) (lawc op) n X.0 s x) ≡ λ v.
+            vrowD n X m x ((G op (𝔾c op) (lawc op) n).act s v)
+  unfolding run advance assembled start_of start D₁ vrowD
+  vrowD-face zero X s x = refl
+  vrowD-face (suc n) X s u = vrowD-face n X.0 s u.0
+
+  unfoldable pub vrowD-skel : (k : ℕ)
+      → unfold run in
+        (X : Fn op (𝔾c op) (lawc op) (suc (suc k))) (m : ℕ)
+        (u : L op (𝔾c op) (lawc op) (suc k) X.0 m)
+        → unfold run advance assembled start_of start D₁ in
+          vrowD (suc k) X m u ≡ λ v. (skel op (𝔾c op) (lawc op) k X.0 m u).0 (liftP₁ k v)
+  unfolding run advance assembled start_of start D₁ vrowD up skel liftP₁
+  vrowD-skel zero X m u = refl
+  vrowD-skel (suc k) X m u = vrowD-skel k X.0 (suc m) u.0
+
+  -- ── The décalage map
+
+  -- The edge 01 of an (n+2)-simplex, in the 1-truncation.
+  unfoldable pub edge₀₁ : (n : ℕ)
+      → unfold run in
+        (X : Fn op (𝔾c op) (lawc op) (suc (suc n)))
+        → Top op (𝔾c op) (lawc op) (suc (suc n)) X
+        → Top op (𝔾c op) (lawc op) (suc zero) (D₁ op (𝔾c op) (lawc op) n X.0)
+  unfolding run Top advance assembled
+  edge₀₁ n X σ =
+      (R op (𝔾c op) (lawc op) zero (D₁ op (𝔾c op) (lawc op) n X.0).0
+          (ε₀₁ (up op (𝔾c op) (lawc op) zero n)) (skel₁ op (𝔾c op) (lawc op) n X σ).0,
+        (skel₁ op (𝔾c op) (lawc op) n X σ).1 (ε₀₁ (up op (𝔾c op) (lawc op) zero n)))
+
+  -- The target of an edge.
+  unfoldable pub tgt :
+      unfold run in
+      (Y : Fn op (𝔾c op) (lawc op) (suc zero)) → Top op (𝔾c op) (lawc op) (suc zero) Y → Y.0
+  unfolding run Top start_of start
+  tgt Y e = e.0 ν₁
+
+  -- Vertex 0 of an (n+1)-simplex.
+  unfoldable pub vtx₀ : (n : ℕ)
+      → unfold run in
+        (X : Fn op (𝔾c op) (lawc op) (suc n))
+        → Top op (𝔾c op) (lawc op) (suc n) X
+        → (D₁ op (𝔾c op) (lawc op) n X).0
+  unfolding run Top
+  vtx₀ n X τ = vrowD n X zero τ.0 (v₀ᵍ n zero)
+
+  -- The codomain: an edge followed by an (n+1)-simplex.
+  abbrev pub Dec : (n : ℕ) → unfold run in Fn op (𝔾c op) (lawc op) (suc (suc n)) → Type ℓ
+  unfolding run
+  Dec n X =
+      (e : Top op (𝔾c op) (lawc op) (suc zero) (D₁ op (𝔾c op) (lawc op) n X.0)) × ((τ : Top op
+          (𝔾c op) (lawc op) (suc n) X.0)
+        × (tgt (D₁ op (𝔾c op) (lawc op) n X.0) e ≡ vtx₀ n X.0 τ))
+
+  unfoldable pub seg-path : (n : ℕ)
+      → unfold run in
+        (X : Fn op (𝔾c op) (lawc op) (suc (suc n))) (σ : Top op (𝔾c op) (lawc op) (suc (suc n)) X)
+        → tgt (D₁ op (𝔾c op) (lawc op) n X.0) (edge₀₁ n X σ)
+          ≡ vtx₀ n X.0 (face op (𝔾c op) (lawc op) n X (d₀ n zero) σ)
+  unfolding run Top tgt edge₀₁ vtx₀ face skel₁ start_of start advance assembled vrowD
+  seg-path n X σ =
+      ap (skel op (𝔾c op) (lawc op) n X.0 zero σ.0).0 (sym (d₀-v₀ n zero))
+      ∙ sym (
+          ap (λ f. f ((G op (𝔾c op) (lawc op) n).act (d₀ n zero) (v₀ᵍ n zero)))
+            (vrowD-skel n X zero σ.0))
+      ∙ sym (ap (λ f. f (v₀ᵍ n zero)) (vrowD-face n X.0 (d₀ n zero) σ.0.0))
+
+  unfoldable pub seg : (n : ℕ)
+      → unfold run in
+        (X : Fn op (𝔾c op) (lawc op) (suc (suc n)))
+        → Top op (𝔾c op) (lawc op) (suc (suc n)) X
+        → Dec n X
+  unfolding run
+  seg n X σ = (edge₀₁ n X σ, (face op (𝔾c op) (lawc op) n X (d₀ n zero) σ, seg-path n X σ))
+
+  -- At height 2 the décalage map is seg₂, up to the vertex path (a
+  -- composite of reflexivities).
+  pub seg-path₀ :
+      unfold run in
+      (X : Fn op (𝔾c op) (lawc op) (suc (suc zero)))
+      (σ : Top op (𝔾c op) (lawc op) (suc (suc zero)) X)
+      → unfold run Top tgt edge₀₁ vtx₀ face skel₁ skel up D₁ d₀ v₀ᵍ start_of start advance assembled
+          vrowD in
+        seg-path zero X σ ≡ refl
+  unfolding run Top tgt edge₀₁ vtx₀ face skel₁ skel up D₁ d₀ v₀ᵍ liftP₁ start_of start advance
+      assembled vrowD seg-path d₀-v₀ vrowD-skel vrowD-face
+  seg-path₀ X σ =
+      (λ i.
+        ap σ.0.0 (sym_refl {a = ε₀₁ zero ∘ ν₁} i)
+        ∙ (sym (refl {a = σ.0.0 (ε₀₁ zero ∘ ν₁)}) ∙ sym refl))
+      ∙ (refl_∙ (sym (refl {a = σ.0.0 (ε₀₁ zero ∘ ν₁)}) ∙ sym refl)
+          ∙ ((λ i. sym_refl {a = σ.0.0 (ε₀₁ zero ∘ ν₁)} i ∙ sym_refl {a = σ.0.0 (ε₀₁ zero ∘ ν₁)} i)
+              ∙ refl_∙ refl))
+
+  -- Semi-Segal: the décalage map is an equivalence at every height.
+  unfoldable pub IsSemiSegal : SST op (𝔾c op) (lawc op) → Type ℓ
+  unfolding run
+  IsSemiSegal X = (n : ℕ) → IsEquiv (seg n (X.0 (suc (suc n))))
+
+  pub IsSemiSegal-prop : (X : SST op (𝔾c op) (lawc op)) → IsProp (IsSemiSegal X)
+  unfolding IsSemiSegal run
+  IsSemiSegal-prop X = Π_prop λ n. IsEquiv-prop (seg n (X.0 (suc (suc n))))
+
+  -- ── The level-2 data of a 2-truncation, read through c₀ and c₁
+  -- (Comparison.Run: c₀ X = vertices₁ X, c₁ p = edges₂ p.0 p.1). The edges
+  -- of A₂ are in B₂'s order 01, 02, 12.
+
+  unfoldable pub as-Tr₂ : unfold run in Fn op (𝔾c op) (lawc op) (suc (suc zero)) → Tr₂ {ℓ}
+  unfolding run start_of start advance assembled
+  as-Tr₂ X = X
+
+  -- These are the components of the image of X in R₂ under the comparison
+  -- e₂ that c₀ and c₁ induce (Target.next_comparison).
+  pub level2-reading :
+      unfold run in
+      (X : Fn op (𝔾c op) (lawc op) (suc (suc zero)))
+      → unfold program run start_of start advance assembled as-Tr₂ in
+        (comp_equiv ((columns_program op).ext (suc zero)) (
+            next_comparison
+              ((columns_program op).M (suc zero))
+              B₂
+              (comp_equiv
+                ((columns_program op).ext zero)
+                (next_comparison ((columns_program op).M zero) B₁ (e₀ op) (c₀ op)))
+              (c₁ op))).0
+          X
+        ≡ ((A₀ (as-Tr₂ X), λ b. A₁ (as-Tr₂ X) b.0 b.1), λ β. A₂ (as-Tr₂ X) β.0 β.1 β.2 β.3 β.4 β.5)
+  unfolding program run start_of start advance assembled e₀ c₀ c₁ next_comparison families_equiv
+      Σ_cong_equiv_fst Σ_cong_equiv_snd comp_iso as-Tr₂
+  level2-reading X = refl
+
+  -- ── Agreement at height 2: seg 0 is CK's inner Segal₂ condition
+
+  pub seg₀-htpy :
+      unfold run in
+      (X : Fn op (𝔾c op) (lawc op) (suc (suc zero)))
+      (σ : Top op (𝔾c op) (lawc op) (suc (suc zero)) X)
+      → unfold run Top start_of start advance assembled as-Tr₂ tgt edge₀₁ vtx₀ face skel₁ skel up D₁
+          d₀ v₀ᵍ vrowD seg in
+        seg zero X σ ≡ seg₂ (as-Tr₂ X) σ
+  unfolding run Top start_of start advance assembled as-Tr₂ tgt edge₀₁ vtx₀ face skel₁ skel up D₁ d₀
+      v₀ᵍ vrowD seg
+  seg₀-htpy X σ =
+      λ i. (edge₀₁ zero X σ, (face op (𝔾c op) (lawc op) zero X (d₀ zero zero) σ, seg-path₀ X σ i))
+
+  pub seg₀↔inner :
+      unfold run in
+      (X : Fn op (𝔾c op) (lawc op) (suc (suc zero)))
+      → (IsEquiv (seg zero X) → InnerSegal₂ (A₀ (as-Tr₂ X)) (A₁ (as-Tr₂ X)) (A₂ (as-Tr₂ X)))
+        × (InnerSegal₂ (A₀ (as-Tr₂ X)) (A₁ (as-Tr₂ X)) (A₂ (as-Tr₂ X)) → IsEquiv (seg zero X))
+  unfolding run Top start_of start advance assembled as-Tr₂ tgt edge₀₁ vtx₀ face skel₁ skel up D₁ d₀
+      v₀ᵍ vrowD seg
+  seg₀↔inner X =
+      (λ e. (seg₂↔inner (as-Tr₂ X)).0 (IsEquiv-htpy (seg zero X) (seg₂ (as-Tr₂ X)) (seg₀-htpy X) e),
+        λ s.
+          IsEquiv-htpy (seg₂ (as-Tr₂ X)) (seg zero X) (λ σ. sym (seg₀-htpy X σ))
+            ((seg₂↔inner (as-Tr₂ X)).1 s))
+
+  -- ── Neutral edges and completeness (CK Defs 5.1, 5.5), from Level2
+
+  -- The 2-truncation of an SST.
+  unfoldable pub X₂ : SST op (𝔾c op) (lawc op) → Tr₂ {ℓ}
+  unfolding run
+  X₂ X = as-Tr₂ (X.0 (suc (suc zero)))
+
+  abbrev pub IsNeutral : (X : SST op (𝔾c op) (lawc op)) {x y : A₀ (X₂ X)} → A₁ (X₂ X) x y → Type ℓ
+  IsNeutral X e = IsNeutral₂ (A₀ (X₂ X)) (A₁ (X₂ X)) (A₂ (X₂ X)) e
+
+  abbrev pub IsComplete : SST op (𝔾c op) (lawc op) → Type ℓ
+  IsComplete X = IsComplete₂ (A₀ (X₂ X)) (A₁ (X₂ X)) (A₂ (X₂ X))
+
+  pub IsNeutral-prop :
+      (X : SST op (𝔾c op) (lawc op)) {x y : A₀ (X₂ X)} (e : A₁ (X₂ X) x y) → IsProp (IsNeutral X e)
+  IsNeutral-prop X e = IsNeutral₂-prop (A₀ (X₂ X)) (A₁ (X₂ X)) (A₂ (X₂ X)) e
+
+  pub IsComplete-prop : (X : SST op (𝔾c op) (lawc op)) → IsProp (IsComplete X)
+  IsComplete-prop X = IsComplete₂-prop (A₀ (X₂ X)) (A₁ (X₂ X)) (A₂ (X₂ X))
+
+  -- ── (∞,1)-categories: complete semi-Segal types (CK §6, Harpaz)
+
+  abbrev pub Cat∞ : Type (ℓ + 1)
+  Cat∞ = (X : SST op (𝔾c op) (lawc op)) × IsSemiSegal X × IsComplete X
+
+  pub Cat∞-prop : (X : SST op (𝔾c op) (lawc op)) → IsProp (IsSemiSegal X × IsComplete X)
+  Cat∞-prop X = ×_prop (IsSemiSegal-prop X) (IsComplete-prop X)
+
+  -- ── ∞-groupoids: every edge is neutral
+
+  abbrev pub AllNeutral : SST op (𝔾c op) (lawc op) → Type ℓ
+  AllNeutral X = (x y : A₀ (X₂ X)) (e : A₁ (X₂ X) x y) → IsNeutral X e
+
+  abbrev pub IsGpd : SST op (𝔾c op) (lawc op) → Type ℓ
+  IsGpd X = IsSemiSegal X × (IsComplete X × AllNeutral X)
+
+  pub IsGpd-prop : (X : SST op (𝔾c op) (lawc op)) → IsProp (IsGpd X)
+  IsGpd-prop X = ×_prop (IsSemiSegal-prop X) (
+      ×_prop (IsComplete-prop X)
+        (Π_prop λ x. Π_prop λ y. Π_prop λ e. IsNeutral-prop X {x = x} {y = y} e))
+
+  abbrev pub Gpd : Type (ℓ + 1)
+  Gpd = (X : SST op (𝔾c op) (lawc op)) × IsGpd X
+
+  -- The vertex type.
+  unfoldable pub fst₀ : Gpd → Type ℓ
+  unfolding run
+  fst₀ w = w.0.0 zero
+
+  -- Conjecture: the vertex map from ∞-groupoids to types is an equivalence.
+  abbrev pub T1 : Type (ℓ + 1)
+  T1 = IsEquiv fst₀
+
+  -- A semi-Segal type satisfies CK's inner Segal₂ condition.
+  pub semi-segal→inner : (X : SST op (𝔾c op) (lawc op))
+      → IsSemiSegal X
+      → InnerSegal₂ (A₀ (X₂ X)) (A₁ (X₂ X)) (A₂ (X₂ X))
+  unfolding IsSemiSegal X₂ run
+  semi-segal→inner X s = (seg₀↔inner (X.0 (suc (suc zero)))).0 (s zero)
+
+  -- ── Vertex equivalences and the characterization of groupoids
+
+  -- Every vertex-0 map Top (n+1) → X₀ is an equivalence.
+  unfoldable pub HConst : SST op (𝔾c op) (lawc op) → Type ℓ
+  unfolding run
+  HConst X = (n : ℕ) → IsEquiv (vtx₀ n (X.0 (suc n)))
+
+  -- HConst only tests the first vertex. The target of an edge must also
+  -- induce an equivalence (see Groupoids.counter for the necessity).
+  abbrev pub G0 : Type (ℓ + 1)
+  G0 =
+      (X : SST op (𝔾c op) (lawc op))
+      → (IsGpd X → IsSemiSegal X × HConst X × IsEquiv (tgtE (X₂ X)))
+        × (IsSemiSegal X × HConst X × IsEquiv (tgtE (X₂ X)) → IsGpd X)
+
+  -- Completeness contracts incoming edges once all edges are neutral.
+  pub gpd→tgt-equiv : (X : SST op (𝔾c op) (lawc op)) → IsGpd X → IsEquiv (tgtE (X₂ X))
+  gpd→tgt-equiv X g = complete→tgt-equiv (X₂ X) g.1.0 g.1.1

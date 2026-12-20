@@ -1,0 +1,302 @@
+-- sst.Cat.DisplayMasks — simultaneous choice of the two copies of
+-- each face, including the square with the actual Universe.mask.
+from sst.Cat.Displayed use Le, half, le-prop, le-trans, parity
+from sst.Cat.Simplices use up
+from sst.Cat.Universe use Odd, Same, cast-bits, half-same, law, le-odd, mask, same-tag, up', v₀, 𝔾
+from sst.Placement.Iteration use run
+from sst.Placement.Refinement use double
+from sst.Placement.Step use Grades
+from sst.Placement.Supply use Operation
+from sst.Tags.Columns use Bits, Tag, id, ◌∘◌
+from sst.Tags.Finite use tag-path
+from std.Bool use Bool, Bool-set, false, true
+from std.Equiv use IsEquiv, comp_equiv, comp_iso, id_equiv, iso_to_equiv, ◌≃◌
+from std.HLevel use prop→path_p, Σ_prop_path
+from std.Nat use suc, zero, ℕ, ℕ_set
+from std.Path use
+    PathP, ap, path_j, refl, subst, subst-∙, subst_refl, sym, sym_∙, to_path_p, ◌∙◌, ◌≡◌
+
+-- At stage 2q+1 the next base dimension is q+1. An address names
+-- any remaining dimension m by its offset i from q+1.
+abbrev pub dim : ℕ → ℕ → ℕ
+dim zero i = suc i
+dim (suc q) i = dim q (suc i)
+
+dim-suc : (q i : ℕ) → dim q (suc i) ≡ suc (dim q i)
+dim-suc zero i = refl
+dim-suc (suc q) i = dim-suc q (suc i)
+
+pub record Addr (q : ℕ) : Type 0 where
+  pub i : ℕ
+  pub m : ℕ
+  pub shape : dim q i ≡ m
+
+pub here-shape : (q : ℕ) → dim q zero ≡ suc q
+here-shape zero = refl
+here-shape (suc q) = dim-suc q zero ∙ ap suc (here-shape q)
+
+abbrev pub here : (q : ℕ) → Addr q
+here q = record { i = zero; m = suc q; shape = here-shape q }
+
+abbrev pub older : {q : ℕ} → Addr (suc q) → Addr q
+older x = record { i = suc x.i; m = x.m; shape = x.shape }
+
+-- Only the hom types and the operations needed for the two squares.
+-- No bank or system is transported along the comparison.
+pub record Frame (I : Type 0) : Type 1 where
+  pub B : I → I → Type 0
+  pub D : I → I → Type 0
+  pub M : I → I → Type 0
+  pub left : (x y : I) → B x y → M x y
+  pub right : (x y : I) → D x y → M x y
+  pub cb : (x y z : I) → B y z → B x y → B x z
+  pub cd : (x y z : I) → D y z → D x y → D x z
+
+pub record Kit {I : Type 0} (m : I → ℕ) (F : Frame I) : Type 0 where
+  pub base : (x y : I) → Tag (m x) (m y) ≃ F.B x y
+  pub display : (x y : I) → Tag (m x) (m y) ≃ F.D x y
+  pub bij : (x y : I) → IsEquiv (F.left x y)
+  pub square : (x y : I) (s : Tag (m x) (m y))
+      → F.right x y ((display x y).0 s) ≡ F.left x y ((base x y).0 s)
+  pub base-comp : (x y z : I) (s : Tag (m y) (m z)) (l : Tag (m x) (m y))
+      → F.cb x y z ((base y z).0 s) ((base x y).0 l) ≡ (base x z).0 (s ∘ l)
+  pub display-comp : (x y z : I) (s : Tag (m y) (m z)) (l : Tag (m x) (m y))
+      → F.cd x y z ((display y z).0 s) ((display x y).0 l) ≡ (display x z).0 (s ∘ l)
+
+-- The shape of a single vertical arrow.
+record Arrow : Type 0 where
+  a : ℕ
+  b : ℕ
+  c : Bool
+  d : Bool
+  v : Tag a b
+  e : Le c d
+
+abbrev plain : ℕ → Arrow
+plain m = record { a = m; b = m; c = false; d = true; v = id; e = refl }
+
+abbrev diagram : {I : Type 0} → (I → Arrow) → Frame I
+diagram f = record {
+  B = λ x y. Tag (f x).a (f y).a × Le (f x).c (f y).c;
+  D = λ x y. Tag (f x).b (f y).b × Le (f x).d (f y).d;
+  M = λ x y. Tag (f x).a (f y).b × Le (f x).c (f y).d;
+  left = λ x y t. ((f y).v ∘ t.0, le-trans (f x).c (f y).c (f y).d t.1 (f y).e);
+  right = λ x y s. (s.0 ∘ (f x).v, le-trans (f x).c (f x).d (f y).d (f x).e s.1);
+  cb = λ x y z s t. (s.0 ∘ t.0, le-trans (f x).c (f y).c (f z).c t.1 s.1);
+  cd = λ x y z s t. (s.0 ∘ t.0, le-trans (f x).d (f y).d (f z).d t.1 s.1);
+}
+
+abbrev decorate : (a b : ℕ) → Tag a b ≃ (Tag a b × (true ≡ true))
+decorate a b = iso_to_equiv record {
+  fun = λ t. (t, refl);
+  inv = λ u. u.0;
+  rinv = λ u i. (u.0, Bool-set true true refl u.1 i);
+  linv = λ t. refl;
+}
+
+canonical : {I : Type 0} (m : I → ℕ) → Kit m (diagram λ x. plain (m x))
+canonical m = record {
+  base = λ x y. decorate (m x) (m y);
+  display = λ x y. decorate (m x) (m y);
+  bij = λ x y.
+      (iso_to_equiv record {
+        fun = (diagram λ z. plain (m z)).left x y;
+        inv = λ u. u;
+        rinv = λ u. Σ_prop_path (λ _. le-prop false true) refl;
+        linv = λ u. Σ_prop_path (λ _. le-prop false false) refl;
+      }).1;
+  square = λ x y s. Σ_prop_path (λ _. le-prop false true) refl;
+  base-comp = λ x y z s l. Σ_prop_path (λ _. le-prop false false) refl;
+  display-comp = λ x y z s l. Σ_prop_path (λ _. le-prop true true) refl;
+}
+
+-- Unpack the identity tag used by Universe.mask, even though the
+-- two half-indices of its endpoints do not agree by conversion.
+same-eq : (a b : ℕ) → Same a b → a ≡ b
+same-eq zero zero e = refl
+same-eq zero (suc b) e = absurd e
+same-eq (suc a) zero e = absurd e
+same-eq (suc a) (suc b) e = ap suc (same-eq a b e)
+
+cast-id : (a : ℕ) (e : Same a a) (v : Bits a) → cast-bits a a e v ≡ v
+unfolding cast-bits
+cast-id zero e v = refl
+cast-id (suc a) e v = λ i. (v.0, cast-id a e v.1 i)
+
+straight : (a b : ℕ) (e : Same a b) (c d : Bool) (h : Le c d)
+    → c ≡ false
+    → d ≡ true
+    → record { a = a; b = b; c = c; d = d; v = same-tag a b e; e = h } ≡ plain a
+unfolding same-tag
+straight a b e c d h p r =
+    path_j
+      (λ b' _.
+        (u : Same a b')
+        → record { a = a; b = b'; c = c; d = d; v = same-tag a b' u; e = h } ≡ plain a)
+      (λ u i. record {
+        a = a;
+        b = a;
+        c = p i;
+        d = r i;
+        v = tag-path (same-tag a a u) id (λ j v. cast-id a u v j) i;
+        e = prop→path_p (λ j. Le (p j) (r j)) (le-prop false true) h refl i;
+      })
+      (same-eq a b e) e
+
+half-double : (i : ℕ) → half (double i) ≡ i
+half-double zero = refl
+half-double (suc i) = ap suc (half-double i)
+
+even : (i : ℕ) → parity (double i) ≡ false
+even zero = refl
+even (suc i) = even i
+
+odd : (i : ℕ) → parity (suc (double i)) ≡ true
+odd zero = refl
+odd (suc i) = odd i
+
+unfoldable pub odd-double : (i : ℕ) → Odd (suc (double i))
+odd-double zero = tt
+odd-double (suc i) = odd-double i
+
+abbrev initial : ℕ → Arrow
+initial i = record {
+  a = suc (half (double i));
+  b = suc (half (suc (double i)));
+  c = parity (double i);
+  d = parity (suc (double i));
+  v = same-tag _ _ (half-same (suc (double i)) (odd-double i));
+  e = le-odd (suc (double i)) (odd-double i);
+}
+
+initial-path : (x : Addr zero) → initial x.i ≡ plain x.m
+initial-path x =
+    straight _ _ (half-same (suc (double x.i)) (odd-double x.i)) _ _
+      (le-odd (suc (double x.i)) (odd-double x.i)) (even x.i) (odd x.i)
+    ∙ ap plain (ap suc (half-double x.i) ∙ x.shape)
+
+-- Follow the transported choices back to the plain diagram.
+back-line {a b} : {A : Type a} (P : A → Type b) {x y : A} (p : x ≡ y) (u : P y)
+    → PathP (λ i. P (p i)) (subst P (sym p) u) u
+back-line P p u =
+    to_path_p (λ i. P (p i))
+      (sym (subst-∙ P (sym p) p u) ∙ ap (λ q. subst P q u) (sym_∙ p) ∙ subst_refl P u)
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  abbrev pub G : ℕ → Grades
+  G q = (run op (𝔾 op) (law op) (suc (double q))).grades
+
+  unfoldable pub witness : (q i : ℕ) → Odd (up' op (double i) (suc (double q)))
+  unfolding up
+  witness zero i = odd-double i
+  witness (suc q) i = witness q (suc i)
+
+  abbrev pub v : (q i : ℕ) → (G q).T (double i) (suc (double i))
+  v q i = mask op (suc (double q)) (double i) (witness q i)
+
+  pub vertex-bij : (x : Addr zero)
+      → unfold run in IsEquiv ((G zero).act {d = double x.i} {m = suc (double x.i)} (v zero x.i))
+  unfolding run mask witness
+  vertex-bij x =
+      subst (λ f. IsEquiv λ (t : Tag zero f.a). f.v ∘ t) (sym (initial-path x))
+        (id_equiv (Tag zero x.m)).1
+
+  pub vertices : (x : Addr zero)
+      → unfold run in (e : Tag zero x.m ≃ (G zero).P (double x.i)) × (e.0 (v₀ x.m) ≡ v₀ _)
+  unfolding run
+  vertices x =
+      subst (λ f. (e : Tag zero x.m ≃ Tag zero f.a) × (e.0 (v₀ x.m) ≡ v₀ f.a))
+        (sym (initial-path x)) (id_equiv (Tag zero x.m), refl)
+
+  abbrev pub vertex : (x : Addr zero) → Tag zero x.m ≃ (G zero).P (double x.i)
+  unfolding run
+  vertex x = (vertices x).0
+
+  -- Choose the vertex on the display side by acting with the vertical
+  -- mask on the chosen base vertex. Their underlying tags then agree
+  -- by conversion before transport along the fibre path.
+  unfoldable pub display-vertex :
+      (x : Addr zero) → Tag zero x.m ≃ (𝔾 op).T zero (suc (suc (double x.i)))
+  unfolding run odd
+  display-vertex x =
+      let g = (G zero).act {d = double x.i} {m = suc (double x.i)} (v zero x.i) in
+      comp_equiv (comp_equiv (vertex x) (g, vertex-bij x)) (
+        iso_to_equiv record {
+          fun = λ t. (t, odd x.i);
+          inv = λ u. u.0;
+          rinv = λ u. Σ_prop_path (λ _. le-prop true (parity (suc (double x.i)))) refl;
+          linv = λ t. refl;
+        })
+
+  abbrev pub frame : {I : Type 0} (q : ℕ) → (I → Addr q) → Frame I
+  frame q f = record {
+    B = λ x y. (G q).T (double (f x).i) (double (f y).i);
+    D = λ x y. (G q).T (suc (double (f x).i)) (suc (double (f y).i));
+    M = λ x y. (G q).T (double (f x).i) (suc (double (f y).i));
+    left = λ x y t. (G q).comp (v q (f y).i) t;
+    right = λ x y s. (G q).comp s (v q (f x).i);
+    cb = λ x y z. (G q).comp;
+    cd = λ x y z. (G q).comp;
+  }
+
+  pub initial-kit : Kit (λ x. x.m) (frame zero λ x. x)
+  unfolding run mask witness
+  initial-kit = subst (Kit λ x. x.m) (sym λ j. diagram λ x. initial-path x j) (canonical λ x. x.m)
+
+  -- The underlying tag of an initial base mask follows the dimension
+  -- paths. Since ℕ is a set we may specify either path independently.
+  pub initial-base :
+      (x y : Addr zero) (t : Tag x.m y.m) (p : suc (half (double x.i)) ≡ x.m)
+      (q : suc (half (double y.i)) ≡ y.m)
+      → unfold run in PathP (λ i. Tag (p i) (q i)) (((initial-kit.base x y).0 t).0) t
+  unfolding run mask witness initial-kit canonical
+  initial-base x y t p q =
+      let a : suc (half (double x.i)) ≡ x.m = λ i. (initial-path x i).a in
+      let b : suc (half (double y.i)) ≡ y.m = λ i. (initial-path y i).a in
+      let k = back-line (Kit λ z. z.m) (λ i. diagram λ z. initial-path z i) (canonical λ z. z.m) in
+      coe 0 1
+        (j.
+          PathP (λ i. Tag (ℕ_set _ _ a p j i) (ℕ_set _ _ b q j i)) (((initial-kit.base x y).0 t).0)
+            t)
+        λ i. (((k i).base x y).0 t).0
+
+  -- Reuse every mask and every path literally when dropping two steps.
+  unfoldable pub kit : (q : ℕ) → Kit (λ x. x.m) (frame q λ x. x)
+  unfolding run mask witness
+  kit zero = initial-kit
+  kit (suc q) = record {
+    base = λ x y. (kit q).base (older x) (older y);
+    display = λ x y. (kit q).display (older x) (older y);
+    bij = λ x y. (kit q).bij (older x) (older y);
+    square = λ x y. (kit q).square (older x) (older y);
+    base-comp = λ x y z. (kit q).base-comp (older x) (older y) (older z);
+    display-comp = λ x y z. (kit q).display-comp (older x) (older y) (older z);
+  }
+
+  -- The kit and the vertices were transported separately. Along
+  -- initial-path they both return to the literal action on tags.
+  pub display-vertex-comp : (x y : Addr zero) (s : Tag x.m y.m) (t : Tag zero x.m)
+      → unfold run in
+        (𝔾 op).comp {k = zero} {d = suc (suc (double x.i))} {m = suc (suc (double y.i))}
+          (((kit zero).display x y).0 s)
+          ((display-vertex x).0 t)
+        ≡ (display-vertex y).0 (s ∘ t)
+  unfolding run kit initial-kit display-vertex comp_iso vertices mask witness canonical
+  display-vertex-comp x y s t =
+      Σ_prop_path (λ _. le-prop true (parity (suc (double y.i))))
+        (coe 1 0 (i. (((choices i).display x y).0 s).0 ∘ pick x t i ≡ pick y (s ∘ t) i) refl)
+    where
+      choices :
+          PathP
+            (λ i. Kit (λ z. z.m) (diagram λ z. initial-path z i))
+            initial-kit
+            (canonical λ z. z.m)
+      choices = back-line (Kit λ z. z.m) (λ i. diagram λ z. initial-path z i) (canonical λ z. z.m)
+
+      pick : (z : Addr zero) (u : Tag zero z.m)
+          → PathP (λ i. Tag zero (initial-path z i).b) (((display-vertex z).0 u).0) u
+      pick z u i =
+          (initial-path z i).v
+          ∘ (back-line (λ f. (e : Tag zero z.m ≃ Tag zero f.a) × (e.0 (v₀ z.m) ≡ v₀ f.a))
+                (initial-path z) (id_equiv (Tag zero z.m), refl) i).0.0
+              u

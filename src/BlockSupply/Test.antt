@@ -1,0 +1,66 @@
+-- sst.BlockSupply.Test — recovery of pins. Take X with
+-- a point x and a loop t, d : 1 → X constant at x, two names at indices 0
+-- and 1 of B, both labelled x, with pins refl and t. Transport of the
+-- inserted marks (reflexive pins) along the splitting σ recovers
+-- refl and t separately, also when t ≠ refl. Reflexive label paths in σ
+-- would lose this.
+
+from sst.Base.Finite use Finite, Finite→set, ◌↪◌
+from sst.Base.FiniteInduction use finite_dec_fib
+from sst.BlockSupply.Complement use R, ins, lab_of, σ, σ-mark
+from sst.BlockSupply.Telescope use B, B-discrete
+from sst.Lab.Paths use Lab, LabEquiv, Mark, car, lab, lab_path, mark_transport-lab_path, mk_lab
+from sst.Lab.Sum use ◌⊕◌
+from std.Equiv use id_equiv
+from std.Logic use inl, inr
+from std.Nat use Fin, Fin-val_path, suc, suc-le-suc, zero, zero-le, ℕ
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} (X : Type ℓ) (x : X) (t : x ≡ x) where
+  abbrev d : Lab X
+  d = mk_lab (Unit {ℓ}) (λ u v p q i j. u) λ u. x
+
+  abbrev J : Type 0
+  J = Fin (suc (suc zero))
+
+  pub fJ : Finite J
+  fJ = ∣ (suc (suc zero), id_equiv J) ∣₁
+
+  abbrev y : J → X
+  y j = x
+
+  -- Names (0, ⋆) and (1, ⋆).
+  pub a : J ↪ car (B d)
+  a = (λ j. (j.0, record {}), λ j j' p. Fin-val_path {i = j} {j = j'} (ap (λ w. w.0) p))
+
+  pub pin : ℕ → x ≡ x
+  pin zero = refl
+  pin (suc k) = t
+
+  pub p : (j : J) → lab (B d) (a.0 j) ≡ y j
+  unfolding a
+  p j = pin j.0
+
+  abbrev Jy : Lab X
+  Jy = lab_of (Finite→set fJ) y
+
+  -- The inserted marks: inr, with reflexive pins.
+  abbrev inserted : Mark y (R (B d) a.0 ⊕ Jy)
+  inserted = ((ins (R (B d) a.0) (Finite→set fJ) y,
+        λ j j' q. ap (λ w. elim w [ inl u ↦ j | inr l ↦ l.lower ]) q),
+      λ j. refl)
+
+  abbrev σ₅ : LabEquiv (R (B d) a.0 ⊕ Jy) (B d)
+  σ₅ = σ (B d) (Finite→set fJ) y a p (finite_dec_fib (B-discrete d λ u v. yes refl) J fJ a)
+
+  -- The second pin after transport along σ is t.
+  pub second-pin :
+      (subst (Mark y) (lab_path (R (B d) a.0 ⊕ Jy) (B d) σ₅) inserted).1
+        (suc zero, suc-le-suc (suc-le-suc zero-le))
+      ≡ t
+  unfolding p pin
+  second-pin =
+      ap (λ mk. mk.1 (suc zero, suc-le-suc (suc-le-suc zero-le)))
+        (mark_transport-lab_path y (Finite→set fJ) (R (B d) a.0 ⊕ Jy) (B d) σ₅ inserted
+          ∙ σ-mark (B d) (Finite→set fJ) y a p
+              (finite_dec_fib (B-discrete d λ u v. yes refl) J fJ a) inserted.0.1)

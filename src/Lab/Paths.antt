@@ -1,0 +1,185 @@
+-- sst.Lab.Paths — small labelled sets
+-- Lab X = Σ (I : U), IsSet I × (I → X), in V = Type (ℓ + 1), as a type with
+-- structure in the sense of std.Sip. A path A ≡ B is a labelled equivalence
+-- (e : |A| ≃ |B|, h : Π u, ℓ_B (e u) ≡ ℓ_A u); and transport of marked
+-- placements Mark_y acts by (a, p) ↦ (e ∘ a, λ j. h (a j) ∙ p j).
+--
+-- Both directions are built by induction (equivalence induction one way,
+-- path induction the other), so that they meet at the identity, where each is
+-- the identity up to a path. AnTT has no regularity, so transport along refl
+-- is the identity only up to a path.
+
+from sst.Base.Finite use Injective, ◌↪◌
+from std.Equiv use Iso, equiv_to_iso, id_equiv, iso_to_equiv, ◌≃◌
+from std.HLevel use prop→set, Π_prop, Σ_prop_path
+from std.HProp use IsSet-prop
+from std.Path use
+    Path, ap, fun_ext, path_j, path_j_refl, refl, refl_∙, subst, subst_refl, sym, sym_refl, ◌∙◌, ◌≡◌
+from std.Sip use TypeWithStr
+from std.Univalence use equiv_j, equiv_j-id_equiv, ua, ua-id_equiv
+
+-- The structure of a labelled set on a carrier I.
+abbrev pub LabStr {ℓ} : Type ℓ → Type ℓ → Type ℓ
+LabStr X I = IsSet I × (I → X)
+
+abbrev pub Lab {ℓ} : Type ℓ → Type (ℓ + 1)
+Lab X = TypeWithStr (LabStr X)
+
+mod _ {ℓ} {X : Type ℓ} where
+  abbrev pub mk_lab : (I : Type ℓ) → IsSet I → (I → X) → Lab X
+  mk_lab I s l = (I, (s, l))
+
+  -- The carrier |A|, its sethood, and the label map ℓ_A.
+  abbrev pub car : Lab X → Type ℓ
+  car A = A.0
+
+  abbrev pub car_set : (A : Lab X) → IsSet (car A)
+  car_set A = A.1.0
+
+  abbrev pub lab : (A : Lab X) → car A → X
+  lab A = A.1.1
+
+  -- Labelled equivalences, with paths from the new labels to the old.
+  abbrev pub LabEquiv : Lab X → Lab X → Type ℓ
+  LabEquiv A B = (e : car A ≃ car B) × ((u : car A) → lab B (e.0 u) ≡ lab A u)
+
+  abbrev pub labeq_refl : (A : Lab X) → LabEquiv A A
+  labeq_refl A = (id_equiv (car A), λ u. refl)
+
+  -- ── From labelled equivalences to paths
+
+  -- Over the identity of the carrier: sethood is a proposition, and the
+  -- labels are joined pointwise.
+  lab_path_id : (B : Lab X) (s : IsSet (car B)) (l : car B → X)
+      → ((u : car B) → lab B u ≡ l u)
+      → Path (Lab X) (mk_lab (car B) s l) B
+  lab_path_id B s l h = λ i. (car B, (IsSet-prop s (car_set B) i, λ u. sym (h u) i))
+
+  lab_path_id-refl : (B : Lab X) → lab_path_id B (car_set B) (lab B) (λ u. refl) ≡ refl
+  unfolding lab_path_id
+  lab_path_id-refl B = λ j i. (car B,
+      (prop→set IsSet-prop (car_set B) (car_set B) (λ i'. IsSet-prop (car_set B) (car_set B) i')
+        refl j i,
+      λ u. sym_refl {a = lab B u} j i))
+
+  abbrev LabPathMotive : (B : Lab X) (I : Type ℓ) → I ≃ car B → Type (ℓ + 1)
+  LabPathMotive B I e =
+      (s : IsSet I) (l : I → X) → ((u : I) → lab B (e.0 u) ≡ l u) → Path (Lab X) (mk_lab I s l) B
+
+  pub lab_path : (A B : Lab X) → LabEquiv A B → A ≡ B
+  lab_path A B E = equiv_j (LabPathMotive B) (lab_path_id B) E.0 (car_set A) (lab A) E.1
+
+  pub lab_path-refl : (A : Lab X) → lab_path A A (labeq_refl A) ≡ refl
+  unfolding lab_path
+  lab_path-refl A =
+      ap (λ k. k (car_set A) (lab A) λ u. refl) (equiv_j-id_equiv (LabPathMotive A) (lab_path_id A))
+      ∙ lab_path_id-refl A
+
+  -- ── From paths to labelled equivalences
+
+  pub path→labeq : {A B : Lab X} → A ≡ B → LabEquiv A B
+  path→labeq {A = A} q = path_j (λ B q'. LabEquiv A B) (labeq_refl A) q
+
+  pub path→labeq-refl : (A : Lab X) → path→labeq (refl {a = A}) ≡ labeq_refl A
+  unfolding path→labeq
+  path→labeq-refl A = path_j_refl {x = A} (λ B q'. LabEquiv A B) (labeq_refl A)
+
+  -- ── The two inverse laws
+
+  pub lab_path-path→labeq : {A B : Lab X} (q : A ≡ B) → lab_path A B (path→labeq q) ≡ q
+  lab_path-path→labeq {A = A} q =
+      path_j (λ B q'. lab_path A B (path→labeq q') ≡ q')
+        (ap (lab_path A A) (path→labeq-refl A) ∙ lab_path-refl A) q
+
+  -- At the identity equivalence, contract the labels (with h) and the
+  -- sethood witness onto those of B.
+  labeq_base : (B : Lab X) (s : IsSet (car B)) (l : car B → X) (h : (u : car B) → lab B u ≡ l u)
+      → path→labeq (lab_path (mk_lab (car B) s l) B (id_equiv (car B), h)) ≡ (id_equiv (car B), h)
+  labeq_base B s l h =
+      path_j
+        (λ l' p.
+          (s' : IsSet (car B))
+          → path→labeq (lab_path (mk_lab (car B) s' l') B (id_equiv (car B), λ u i. p i u))
+            ≡ (id_equiv (car B), λ u i. p i u))
+        (λ s'.
+          path_j
+            (λ s'' r.
+              path→labeq (lab_path (mk_lab (car B) s'' (lab B)) B (labeq_refl B)) ≡ labeq_refl B)
+            (ap path→labeq (lab_path-refl B) ∙ path→labeq-refl B) (IsSet-prop (car_set B) s'))
+        (fun_ext h) s
+
+  abbrev LabeqMotive : (B : Lab X) (I : Type ℓ) → I ≃ car B → Type ℓ
+  LabeqMotive B I e =
+      (s : IsSet I) (l : I → X) (h : (u : I) → lab B (e.0 u) ≡ l u)
+      → path→labeq (lab_path (mk_lab I s l) B (e, h)) ≡ (e, h)
+
+  pub path→labeq-lab_path : (A B : Lab X) (E : LabEquiv A B) → path→labeq (lab_path A B E) ≡ E
+  path→labeq-lab_path A B E = equiv_j (LabeqMotive B) (labeq_base B) E.0 (car_set A) (lab A) E.1
+
+  pub lab_path_iso : (A B : Lab X) → Iso (LabEquiv A B) (A ≡ B)
+  lab_path_iso A B = record {
+    fun = lab_path A B;
+    inv = path→labeq;
+    rinv = lab_path-path→labeq;
+    linv = path→labeq-lab_path A B;
+  }
+
+  -- The characterization of paths in Lab X.
+  pub lab_path_equiv : (A B : Lab X) → LabEquiv A B ≃ (A ≡ B)
+  lab_path_equiv A B = iso_to_equiv (lab_path_iso A B)
+
+  -- On carriers, a path is ua of its equivalence.
+  pub path-car : {A B : Lab X} (q : A ≡ B) → ap car q ≡ ua (path→labeq q).0
+  path-car {A = A} q =
+      path_j (λ B q'. ap car q' ≡ ua (path→labeq q').0)
+        (sym (ap (λ E. ua E.0) (path→labeq-refl A) ∙ ua-id_equiv)) q
+
+  pub lab_path-car : (A B : Lab X) (E : LabEquiv A B) → ap car (lab_path A B E) ≡ ua E.0
+  lab_path-car A B E = path-car (lab_path A B E) ∙ ap (λ E'. ua E'.0) (path→labeq-lab_path A B E)
+
+-- ── Marked placements and their transport
+
+mod _ {ℓ κ} {J : Type κ} where
+  pub Injective-prop : {I : Type ℓ} (f : J → I) → IsSet J → IsProp (Injective f)
+  Injective-prop f sJ = Π_prop λ x. Π_prop λ y. Π_prop λ r. sJ x y
+
+  pub inj_comp : {I I' : Type ℓ} (e : I ≃ I') (a : J ↪ I) → Injective λ j. e.0 (a.0 j)
+  inj_comp e a x y r = a.1 x y (
+      sym ((equiv_to_iso e).linv (a.0 x))
+      ∙ ap (equiv_to_iso e).inv r
+      ∙ (equiv_to_iso e).linv (a.0 y))
+
+mod _ {ℓ κ} {X : Type ℓ} {J : Type κ} (y : J → X) where
+  -- Mark_y(A) = Σ a : J ↪ |A|, Π j, ℓ_A (a j) ≡ y j.
+  abbrev pub Mark : Lab X → Type (ℓ ⊔ κ)
+  Mark A = (a : J ↪ car A) × ((j : J) → lab A (a.0 j) ≡ y j)
+
+  -- The action of a labelled equivalence on marks.
+  unfoldable pub mark_act : (A B : Lab X) → LabEquiv A B → Mark A → Mark B
+  mark_act A B E m = ((λ j. E.0.0 (m.0.0 j), inj_comp E.0 m.0), λ j. E.1 (m.0.0 j) ∙ m.1 j)
+
+  mark_act-refl : IsSet J → (A : Lab X) (m : Mark A) → mark_act A A (labeq_refl A) m ≡ m
+  unfolding mark_act
+  mark_act-refl sJ A m = λ i.
+      (Σ_prop_path (λ f. Injective-prop f sJ) {u = (m.0.0, inj_comp (id_equiv (car A)) m.0)}
+          {v = m.0} refl i,
+        λ j. refl_∙ (m.1 j) i)
+
+  -- Transport along a path acts by the corresponding labelled equivalence.
+  pub mark_transport :
+      IsSet J
+      → {A B : Lab X} (q : A ≡ B) (m : Mark A) → subst Mark q m ≡ mark_act A B (path→labeq q) m
+  mark_transport sJ {A = A} q m =
+      path_j (λ B q'. subst Mark q' m ≡ mark_act A B (path→labeq q') m)
+        (subst_refl Mark {x = A} m
+          ∙ sym (ap (λ E. mark_act A A E m) (path→labeq-refl A) ∙ mark_act-refl sJ A m))
+        q
+
+  -- Transport along the path built from (e, h), by the inverse law.
+  pub mark_transport-lab_path :
+      IsSet J
+      → (A B : Lab X) (E : LabEquiv A B) (m : Mark A)
+      → subst Mark (lab_path A B E) m ≡ mark_act A B E m
+  mark_transport-lab_path sJ A B E m =
+      mark_transport sJ (lab_path A B E) m
+      ∙ ap (λ E'. mark_act A B E' m) (path→labeq-lab_path A B E)

@@ -1,0 +1,208 @@
+-- sst.Cat.Univalent — units, isomorphisms and univalence of precategories,
+-- and completeness of 2-truncated data (CK Lemma 5.6–5.8, Def 5.5).
+-- Axiom-free.
+--
+-- * Neutral edges of the explicit 2-truncated nerve (Ob, Hom, g ∘ f ≡ h)
+--   are the isomorphisms, so it is complete iff C is univalent.
+-- * Completeness and neutrality transfer along an equivalence of edges
+--   under which the triangle families agree.
+
+from sst.Cat.Level2 use
+    IsComplete, IsLeftNeutral, IsNeutral, IsNeutral-prop, IsRightNeutral, equiv-contr, equiv-contr⁻
+from sst.Cat.NerveCore use Precat
+from sst.Comparison.Equivs use Σ_over
+from std.Equiv use
+    Cosingl-contr, IsContr, IsEquiv, equiv_to_iso, fiberwise_IsEquiv, iso_to_equiv,
+    Σ_cong_equiv_snd, ◌≃◌
+from std.HLevel use ×_prop, Σ_prop_path
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Two propositions that imply each other are equivalent.
+pub prop-equiv {ℓ ℓ'} : {A : Type ℓ} {B : Type ℓ'} → IsProp A → IsProp B → (A → B) → (B → A) → A ≃ B
+prop-equiv pa pb f g =
+    iso_to_equiv record { fun = f; inv = g; rinv = λ b. pb (f (g b)) b; linv = λ a. pa (g (f a)) a }
+
+-- ── Units and isomorphisms
+
+mod _ {ℓ} (C : Precat {ℓ}) where
+  pub record Units : Type ℓ where
+    pub id : (a : C.Ob) → C.Hom a a
+    pub idl : {a b : C.Ob} (f : C.Hom a b) → C.comp (id b) f ≡ f
+    pub idr : {a b : C.Ob} (f : C.Hom a b) → C.comp f (id a) ≡ f
+
+  -- The triangles of the nerve: h is the composite g ∘ f.
+  abbrev pub Tri : (x y z : C.Ob) → C.Hom x y → C.Hom x z → C.Hom y z → Type ℓ
+  Tri x y z f h g = C.comp g f ≡ h
+
+  pub Tri-prop :
+      (x y z : C.Ob) (f : C.Hom x y) (h : C.Hom x z) (g : C.Hom y z) → IsProp (Tri x y z f h g)
+  Tri-prop x y z f h g = C.hom-set x z (C.comp g f) h
+
+mod _ {ℓ} (C : Precat {ℓ}) (U : Units C) where
+  abbrev pub IsIso : {a b : C.Ob} → C.Hom a b → Type ℓ
+  IsIso {a} {b} f = (g : C.Hom b a) × ((C.comp g f ≡ U.id a) × (C.comp f g ≡ U.id b))
+
+  pub inv-unique : {a b : C.Ob} (f : C.Hom a b) (g g' : C.Hom b a)
+      → C.comp g f ≡ U.id a
+      → C.comp f g' ≡ U.id b
+      → g ≡ g'
+  inv-unique f g g' l r =
+      sym (U.idr g)
+      ∙ ap (C.comp g) (sym r)
+      ∙ sym (C.assoc g f g')
+      ∙ ap (λ k. C.comp k g') l
+      ∙ U.idl g'
+
+  pub IsIso-prop : {a b : C.Ob} (f : C.Hom a b) → IsProp (IsIso f)
+  IsIso-prop {a} {b} f u v =
+      Σ_prop_path
+        (λ g. ×_prop (C.hom-set a a (C.comp g f) (U.id a)) (C.hom-set b b (C.comp f g) (U.id b)))
+        (inv-unique f u.0 v.0 u.1.0 v.1.1)
+
+  abbrev pub Iso : C.Ob → C.Ob → Type ℓ
+  Iso a b = (f : C.Hom a b) × IsIso f
+
+  abbrev pub idiso : (a : C.Ob) → Iso a a
+  idiso a = (U.id a, (U.id a, (U.idl (U.id a), U.idl (U.id a))))
+
+  abbrev pub idtoiso : {a b : C.Ob} → a ≡ b → Iso a b
+  idtoiso {b = b} p = subst (λ x. Iso x b) (sym p) (idiso b)
+
+  -- Univalence: paths between objects are isomorphisms.
+  abbrev pub Univalent : Type ℓ
+  Univalent = (a b : C.Ob) → IsEquiv (idtoiso {a = a} {b = b})
+
+  pub univalent→contr : Univalent → (b : C.Ob) → IsContr ((a : C.Ob) × Iso a b)
+  univalent→contr u b =
+      equiv-contr (Σ_cong_equiv_snd λ a. (idtoiso {a = a} {b = b}, u a b)) (Cosingl-contr b)
+
+  pub contr→univalent : ((b : C.Ob) → IsContr ((a : C.Ob) × Iso a b)) → Univalent
+  contr→univalent c a b =
+      fiberwise_IsEquiv (λ a' p. idtoiso {a = a'} {b = b} p) (Cosingl-contr b) (c b) a
+
+  -- ── Neutral edges are the isomorphisms (CK Lemma 5.6)
+
+  pub iso→neutral : {x y : C.Ob} (e : C.Hom x y) → IsIso e → IsNeutral C.Ob C.Hom (Tri C) e
+  iso→neutral {x} {y} e i = (right, left)
+    where
+      right : IsRightNeutral C.Ob C.Hom (Tri C) e
+      right z h = ((C.comp h i.0, C.assoc h i.0 e ∙ ap (C.comp h) i.1.0 ∙ U.idr h),
+          λ w.
+            Σ_prop_path (λ g. Tri-prop C x y z e h g)
+              (sym (
+                sym (ap (λ k. C.comp k i.0) w.1)
+                ∙ C.assoc w.0 e i.0
+                ∙ ap (C.comp w.0) i.1.1
+                ∙ U.idr w.0)))
+
+      left : IsLeftNeutral C.Ob C.Hom (Tri C) e
+      left v k = ((C.comp i.0 k, sym (C.assoc e i.0 k) ∙ ap (λ m. C.comp m k) i.1.1 ∙ U.idl k),
+          λ w.
+            Σ_prop_path (λ f. Tri-prop C v x y f k e)
+              (sym (
+                sym (ap (C.comp i.0) w.1)
+                ∙ sym (C.assoc i.0 e w.0)
+                ∙ ap (λ m. C.comp m w.0) i.1.0
+                ∙ U.idl w.0)))
+
+  pub neutral→iso : {x y : C.Ob} (e : C.Hom x y) → IsNeutral C.Ob C.Hom (Tri C) e → IsIso e
+  neutral→iso {x} {y} e n = ((n.0 x (U.id x)).0.0, ((n.0 x (U.id x)).0.1,
+      subst (λ k. C.comp e k ≡ U.id y)
+        (sym (
+          inv-unique e (n.0 x (U.id x)).0.0 (n.1 y (U.id y)).0.0 (n.0 x (U.id x)).0.1
+            (n.1 y (U.id y)).0.1))
+        (n.1 y (U.id y)).0.1))
+
+  -- ── Completeness of the explicit nerve is univalence (CK Lemma 5.8)
+
+  abbrev pub NeutralInto : C.Ob → Type ℓ
+  NeutralInto x = (y : C.Ob) × (e : C.Hom y x) × IsNeutral C.Ob C.Hom (Tri C) e
+
+  pub neutral-iso : (x : C.Ob) → NeutralInto x ≃ ((y : C.Ob) × Iso y x)
+  neutral-iso x = iso_to_equiv record {
+    fun = λ w. (w.0, (w.1, neutral→iso w.1 w.2));
+    inv = λ w. (w.0, w.1.0, iso→neutral w.1.0 w.1.1);
+    rinv = λ w i.
+        (w.0, (w.1.0, IsIso-prop w.1.0 (neutral→iso w.1.0 (iso→neutral w.1.0 w.1.1)) w.1.1 i));
+    linv = λ w i. (w.0, w.1,
+        IsNeutral-prop C.Ob C.Hom (Tri C) w.1 (iso→neutral w.1 (neutral→iso w.1 w.2)) w.2 i);
+  }
+
+  pub complete↔univalent :
+      (IsComplete C.Ob C.Hom (Tri C) → Univalent) × (Univalent → IsComplete C.Ob C.Hom (Tri C))
+  complete↔univalent = (λ c. contr→univalent λ b. equiv-contr (neutral-iso b) (c b),
+      λ u x. equiv-contr⁻ (neutral-iso x) (univalent→contr u x))
+
+-- ── Transfer of neutrality and completeness along edges
+
+mod _ {ℓ} (A₀ : Type ℓ) (A₁ B₁ : A₀ → A₀ → Type ℓ)
+    (A₂ : (x y z : A₀) → A₁ x y → A₁ x z → A₁ y z → Type ℓ)
+    (B₂ : (x y z : A₀) → B₁ x y → B₁ x z → B₁ y z → Type ℓ) (e₁ : (x y : A₀) → A₁ x y ≃ B₁ x y)
+    (A₂-prop : (x y z : A₀) (f : A₁ x y) (h : A₁ x z) (g : A₁ y z) → IsProp (A₂ x y z f h g))
+    (B₂-prop : (x y z : A₀) (f : B₁ x y) (h : B₁ x z) (g : B₁ y z) → IsProp (B₂ x y z f h g))
+    (e₂ : (x y z : A₀) (f : A₁ x y) (h : A₁ x z) (g : A₁ y z)
+      → (A₂ x y z f h g → B₂ x y z ((e₁ x y).0 f) ((e₁ x z).0 h) ((e₁ y z).0 g))
+        × (B₂ x y z ((e₁ x y).0 f) ((e₁ x z).0 h) ((e₁ y z).0 g) → A₂ x y z f h g)) where
+  abbrev E : {x y : A₀} → A₁ x y → B₁ x y
+  E {x} {y} f = (e₁ x y).0 f
+
+  abbrev Ei : {x y : A₀} → B₁ x y → A₁ x y
+  Ei {x} {y} f = (equiv_to_iso (e₁ x y)).inv f
+
+  rfill : {x y z : A₀} (e : A₁ x y) (h : A₁ x z)
+      → ((g : A₁ y z) × A₂ x y z e h g) ≃ ((g : B₁ y z) × B₂ x y z (E e) (E h) g)
+  rfill {x} {y} {z} e h =
+      Σ_over (λ g. B₂ x y z (E e) (E h) g) (e₁ y z)
+        λ g.
+          prop-equiv (A₂-prop x y z e h g) (B₂-prop x y z (E e) (E h) (E g)) (e₂ x y z e h g).0
+            (e₂ x y z e h g).1
+
+  lfill : {w x y : A₀} (e : A₁ x y) (k : A₁ w y)
+      → ((f : A₁ w x) × A₂ w x y f k e) ≃ ((f : B₁ w x) × B₂ w x y f (E k) (E e))
+  lfill {w} {x} {y} e k =
+      Σ_over (λ f. B₂ w x y f (E k) (E e)) (e₁ w x)
+        λ f.
+          prop-equiv (A₂-prop w x y f k e) (B₂-prop w x y (E f) (E k) (E e)) (e₂ w x y f k e).0
+            (e₂ w x y f k e).1
+
+  pub neutral→ : {x y : A₀} (e : A₁ x y) → IsNeutral A₀ A₁ A₂ e → IsNeutral A₀ B₁ B₂ (E e)
+  neutral→ {x} {y} e n =
+      (λ z h.
+          subst (λ h'. IsContr ((g : B₁ y z) × B₂ x y z (E e) h' g))
+            ((equiv_to_iso (e₁ x z)).rinv h) (equiv-contr (rfill e (Ei h)) (n.0 z (Ei h))),
+        λ w k.
+          subst (λ k'. IsContr ((f : B₁ w x) × B₂ w x y f k' (E e)))
+            ((equiv_to_iso (e₁ w y)).rinv k) (equiv-contr (lfill e (Ei k)) (n.1 w (Ei k))))
+
+  pub neutral← : {x y : A₀} (e : A₁ x y) → IsNeutral A₀ B₁ B₂ (E e) → IsNeutral A₀ A₁ A₂ e
+  neutral← {x} {y} e n =
+      (λ z h. equiv-contr⁻ (rfill e h) (n.0 z (E h)), λ w k. equiv-contr⁻ (lfill e k) (n.1 w (E k)))
+
+  abbrev Into : (A₁' : A₀ → A₀ → Type ℓ) (A₂' : (x y z : A₀) → A₁' x y → A₁' x z → A₁' y z → Type ℓ)
+      → A₀
+      → Type ℓ
+  Into A₁' A₂' x = (y : A₀) × ((e : A₁' y x) × IsNeutral A₀ A₁' A₂' e)
+
+  into : (x : A₀) → Into A₁ A₂ x ≃ Into B₁ B₂ x
+  into x = Σ_cong_equiv_snd λ y.
+      Σ_over (λ e'. IsNeutral A₀ B₁ B₂ e') (e₁ y x)
+        λ e.
+          prop-equiv (IsNeutral-prop A₀ A₁ A₂ e) (IsNeutral-prop A₀ B₁ B₂ (E e)) (neutral→ e)
+            (neutral← e)
+
+  flat :
+      (A₁' : A₀ → A₀ → Type ℓ) (A₂' : (x y z : A₀) → A₁' x y → A₁' x z → A₁' y z → Type ℓ) (x : A₀)
+      → ((y : A₀) × (e : A₁' y x) × IsNeutral A₀ A₁' A₂' e) ≃ Into A₁' A₂' x
+  flat A₁' A₂' x = iso_to_equiv record {
+    fun = λ w. (w.0, (w.1, w.2));
+    inv = λ w. (w.0, w.1.0, w.1.1);
+    rinv = λ w. refl;
+    linv = λ w. refl;
+  }
+
+  pub complete-transfer :
+      (IsComplete A₀ A₁ A₂ → IsComplete A₀ B₁ B₂) × (IsComplete A₀ B₁ B₂ → IsComplete A₀ A₁ A₂)
+  complete-transfer =
+      (λ c x. equiv-contr⁻ (flat B₁ B₂ x) (equiv-contr (into x) (equiv-contr (flat A₁ A₂ x) (c x))),
+        λ c x.
+          equiv-contr⁻ (flat A₁ A₂ x) (equiv-contr⁻ (into x) (equiv-contr (flat B₁ B₂ x) (c x))))

@@ -1,0 +1,36 @@
+-- sst.Cat.HigherHom — an edge type of the displayed universe which
+-- cannot be the hom of a hom-set nerve.
+
+from sst.Cat.Universe use A₁
+from sst.Cat.UniverseProps use edge-equiv, lift-equiv
+from sst.Placement.Supply use Operation
+from std.Bool use Bool, not, not-not, true, true≢false
+from std.Equiv use comp_equiv, id_equiv, inv_equiv, iso_to_equiv, ◌≃◌
+from std.Logic use Lift
+from std.Path use ap, refl, subst, sym, transport, ◌∙◌
+from std.Univalence use ua, ua-β
+
+-- The two loops of Bool act differently on true.
+pub types-not-set : IsSet (Type 0) → ⊥
+types-not-set s =
+    let e : Bool ≃ Bool =
+      iso_to_equiv record { fun = not; inv = not; rinv = not-not; linv = not-not } in
+    true≢false (
+      sym (ua-β (id_equiv Bool) true)
+      ∙ ap (λ p. transport p true) (s Bool Bool (ua (id_equiv Bool)) (ua e))
+      ∙ ua-β e true)
+
+mod _ (op : Operation {2}) where
+  pub hom-types : A₁ op (Unit {1}) (Type 0) ≃ Type 0
+  hom-types = comp_equiv (edge-equiv op (Unit {1}) (Type 0)) (
+      comp_equiv (lift-equiv (Unit {1} → Type 0)) (
+        iso_to_equiv
+          record { fun = λ f. f tt; inv = λ X _. X; rinv = λ _. refl; linv = λ _. refl }))
+
+  pub hom-not-set : IsSet (A₁ op (Unit {1}) (Type 0)) → ⊥
+  hom-not-set s = types-not-set λ X Y p q i j.
+      (lifted record { lower = X } record { lower = Y } (λ k. record { lower = p k })
+        (λ k. record { lower = q k }) i j).lower
+    where
+      lifted : IsSet (Lift {1, 2} (Type 0))
+      lifted = subst IsSet (ua (comp_equiv hom-types (inv_equiv (lift-equiv (Type 0))))) s

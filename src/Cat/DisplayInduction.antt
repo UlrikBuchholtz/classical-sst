@@ -1,0 +1,199 @@
+-- Display horns opposite 0 and 1, simultaneously. At stage d retain
+-- the full display through dimension d, then only the (d+1)-faces
+-- containing vertex i. Their base relations U are arbitrary.
+from sst.Cat.DisplayEdges use edges
+from sst.Cat.DisplayElements use
+    Elements, Row, Slot, below, coordinates, face, lower, old, point, previous, restrict, slot,
+    square
+from sst.Cat.DisplayExtension use extension
+from sst.Cat.DisplayMasks use Addr, dim, here, kit, older
+from sst.Cat.DisplayPairs use Pair, pair-contr
+from sst.Cat.DisplayProjection use view
+from sst.Cat.DisplaySmall use Relation, read
+from sst.Cat.DisplayTags use Keep, facets, gap, hit, inside, keep, miss, split, which
+from sst.Cat.FirstReads use comparison
+from sst.Cat.Segal use comp-IsEquiv
+from sst.Comparison.Equivs use subst_equiv
+from sst.Placement.Iteration use run
+from sst.Placement.Step use advance, assembled
+from sst.Placement.Supply use Operation
+from sst.Tags.Columns use Tag
+from sst.Tags.Sections use apd
+from std.Bool use Bool
+from std.Equiv use
+    IsContr, IsEquiv, comp_equiv, comp_iso, equiv_to_iso, inv_equiv, iso_to_equiv, Σ_cong_equiv_snd,
+    ◌≃◌
+from std.Logic use Lift
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub addr : (d m r : ℕ) → dim d r ≡ suc (suc m) → Addr d
+addr d m r p = record { i = r; m = suc (suc m); shape = p }
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  abbrev pub Checkpoint : ℕ → Type (ℓ + 1)
+  Checkpoint d =
+      (m r : ℕ) (p : dim d r ≡ suc (suc m)) (i : Bool)
+      → let y = addr d m r p in
+        (b : Row op d y)
+        (U : (k : Keep i d m) → Relation op d (face op d (here d) y (keep i d m k) b))
+        → IsEquiv
+            λ (w : (z : Elements op d y b) × ((k : Keep i d m)
+                  → Lift {ℓ, ℓ + 1} ((U k).0 (restrict op d (here d) y (keep i d m k) z)))).
+              view op d y b w.0
+
+  -- Read a relation of the next layer, including its functionality.
+  abbrev cell : (d : ℕ) (y : Addr (suc d)) (b : Row op (suc d) y) (t : Tag (suc d) y.m)
+      → Relation op d (face op d (here d) (older y) t (old op d y b))
+  unfolding run point advance assembled
+  cell d y b t = b.0.1 (((kit op d).base (here d) (older y)).0 t)
+
+  mod _ (d : ℕ) (i : Bool) (b : Row op (suc d) (here (suc d))) where
+    abbrev x : Addr (suc d)
+    x = here (suc d)
+
+    abbrev H : Type (ℓ + 1)
+    H =
+        (z : Elements op d (older x) (old op d x b)) × ((l : Keep i d d)
+          → Slot op d x b z (keep i d d l))
+
+    abbrev P : H → Type (ℓ + 1)
+    P h = Slot op d x b h.0 (gap i d)
+
+    abbrev cut : Elements op (suc d) x b ≃ ((h : H) × P h)
+    cut = comp_equiv (coordinates op d x b) (
+        comp_equiv (Σ_cong_equiv_snd λ z. facets i d (Slot op d x b z)) (
+          iso_to_equiv record {
+            fun = λ z. ((z.0, z.1.0), z.1.1);
+            inv = λ z. (z.0.0, (z.0.1, z.1));
+            linv = λ _. refl;
+            rinv = λ _. refl;
+          }))
+
+    -- The local horn (on the upper face) is another instance of
+    -- the preceding checkpoint, now with m = d.
+    local :
+        Checkpoint d
+        → (u : Relation op (suc d) b) (h : H) → IsContr (Pair (read op (suc d) b) u P cut h)
+    unfolding run point advance assembled comp_iso Σ_cong_equiv_snd
+    local ih u =
+        let f = (comparison op (suc d) b).0 in
+        let g = λ (h : H). view op d (older x) (old op d x b) h.0 in
+        let e = ih d 1 (older x).shape i (old op d x b) λ k. cell d x b (keep i d d k) in
+        pair-contr (read op (suc d) b) u P cut (λ h. (inv_equiv f).0 (g h))
+          (comp-IsEquiv g (inv_equiv f).0 e (inv_equiv f).1)
+          λ z.
+            sym ((equiv_to_iso f).linv (read op (suc d) b z))
+            ∙ ap (inv_equiv f).0 ((comparison op (suc d) b).1 z)
+
+  mod _ (d m r : ℕ) (p : dim (suc d) r ≡ suc (suc m)) (i : Bool) where
+    abbrev y : Addr (suc d)
+    y = addr (suc d) m r p
+
+    abbrev target : Addr (suc d)
+    target = here (suc d)
+
+    abbrev I : Type 0
+    I = Keep i (suc d) m
+
+    abbrev tag : I → Tag target.m y.m
+    tag = keep i (suc d) m
+
+    abbrev pos : I → Bool
+    pos = which i d m
+
+    mod _ (b : Row op (suc d) y) where
+      abbrev X : Type (ℓ + 1)
+      X = Elements op d (older y) (old op d y b)
+
+      abbrev Z : Type (ℓ + 1)
+      Z = Elements op (suc d) y b
+
+      abbrev A : X → Keep i d m → Type (ℓ + 1)
+      A z j = Slot op d y b z (keep i d m j)
+
+      abbrev B : X → I → Type (ℓ + 1)
+      B z k = Slot op d y b z (miss i d m k)
+
+      abbrev partition : Z ≃ ((z : X) × (((j : Keep i d m) → A z j) × ((k : I) → B z k)))
+      partition =
+          comp_equiv (coordinates op d y b) (Σ_cong_equiv_snd λ z. split i d m (Slot op d y b z))
+
+      abbrev boundary : I → Row op (suc d) target
+      boundary k = face op (suc d) target y (tag k) b
+
+      abbrev horn : I → Type (ℓ + 1)
+      horn k = H d (pos k) (boundary k)
+
+      abbrev missing : (k : I) → horn k → Type (ℓ + 1)
+      missing k = P d (pos k) (boundary k)
+
+      -- An upper face sees only the retained lower displays and its
+      -- own partner. Retagging uses paths of indices, never an equality
+      -- between the values of different displays.
+      abbrev fixed : (z : X) → ((j : Keep i d m) → A z j) → (k : I) → horn k
+      fixed z a k = (below op d target y (tag k) b z,
+          λ l.
+            let t = inside i d m k l in
+            (slot op d target y (tag k) b (keep (pos k) d d l) z).0
+              (subst (Slot op d y b z) (sym t.1) (a t.0)))
+
+      abbrev partner :
+          (z : X) (a : (j : Keep i d m) → A z j) (k : I) → B z k ≃ missing k (fixed z a k)
+      partner z a k =
+          comp_equiv (subst_equiv (Slot op d y b z) (sym (hit i d m k)))
+            (slot op d target y (tag k) b (gap (pos k) d) z)
+
+      abbrev parts :
+          (k : I) → Elements op (suc d) target (boundary k) ≃ ((h : horn k) × missing k h)
+      parts k = cut d (pos k) (boundary k)
+
+      abbrev into : (k : I) → Z → Elements op (suc d) target (boundary k)
+      into k = restrict op (suc d) target y (tag k)
+
+      -- First project the actual restriction square through both
+      -- display layers. The second path just changes the slot indices.
+      forward : (z : Z) (k : I)
+          → let u = partition.0 z in
+            (parts k).0 (into k z) ≡ (fixed u.0 u.1.0 k, (partner u.0 u.1.0 k).0 (u.1.1 k))
+      unfolding comp_iso Σ_cong_equiv_snd subst_equiv
+      forward z k =
+          let u = previous op d y b z in
+          let f = ((coordinates op d y b).0 z).1 in
+          let h = lower op d target y (tag k) b z in
+          let q = square op d target y (tag k) b in
+          let e = slot op d target y (tag k) b in
+          (λ j. ((h j, λ l. q (keep (pos k) d d l) z j), q (gap (pos k) d) z j)) ∙ λ j. ((h 1,
+              λ l.
+                (e (keep (pos k) d d l) u).0
+                  (sym (apd {D = Slot op d y b u} f (sym (inside i d m k l).1)) j)),
+            (e (gap (pos k) d) u).0 (sym (apd {D = Slot op d y b u} f (sym (hit i d m k))) j))
+
+      mod _ (U : (k : I) → Relation op (suc d) (boundary k)) where
+        abbrev T : Z → I → Type (ℓ + 1)
+        T z k = Lift {ℓ, ℓ + 1} ((U k).0 (into k z))
+
+        abbrev R : (k : I) (h : horn k) → missing k h → Type (ℓ + 1)
+        R k h a = Lift {ℓ, ℓ + 1} ((U k).0 ((equiv_to_iso (parts k)).inv (h, a)))
+
+        slots : (z : Z) (k : I)
+            → let u = partition.0 z in
+              T z k ≃ R k (fixed u.0 u.1.0 k) ((partner u.0 u.1.0 k).0 (u.1.1 k))
+        slots z k =
+            let s = equiv_to_iso (parts k) in
+            subst_equiv (λ w. Lift {ℓ, ℓ + 1} ((U k).0 w))
+              (sym (s.linv (into k z)) ∙ ap s.inv (forward z k))
+
+        step : Checkpoint d → IsEquiv λ (w : (z : Z) × ((k : I) → T z k)). view op (suc d) y b w.0
+        unfolding run point advance assembled comp_iso Σ_cong_equiv_snd
+        step ih =
+            let e =
+              extension A B partition T horn missing R (λ k. local d (pos k) (boundary k) ih (U k))
+                fixed partner slots in
+            let f = ih m (suc r) p i (old op d y b) λ j. cell d y b (keep i d m j) in
+            comp-IsEquiv (λ w. ((partition.0 w.0).0, (partition.0 w.0).1.0))
+              (λ h. view op d (older y) (old op d y b) h.0) e f
+
+  pub checkpoints : (d : ℕ) → Checkpoint d
+  checkpoints zero m r p i b U = edges op m r p b i U
+  checkpoints (suc d) m r p i b U = step d m r p i b U (checkpoints d)

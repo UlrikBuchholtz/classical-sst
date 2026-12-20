@@ -1,0 +1,333 @@
+-- sst.Cat.Simplices — the internal simplicial structure of the run.
+-- The supply operation is a parameter.
+--
+-- The first part is generic over the grades (any `Grades` with `Laws`, the
+-- run `Iteration.run op 𝔾 law`), so it applies to the columns run and to
+-- other grades alike. The row rule and the strict compatibility of `.0`
+-- with restriction hold by conversion at a variable stage; everything
+-- iterated over the stage (vertex lists, the 1-skeleton, their face
+-- compatibilities) is by induction on the stage, each step a conversion.
+-- Masks and vertices are indexed by `(G n).T`, `(G n).P` themselves, so
+-- the grades path is never transported along.
+--
+-- The second part is for the columns grades: the grades path (a path, not
+-- a conversion, since `run n` is stuck at a variable n), the edge clause
+-- (from Comparison.Run.restriction-at), and tests at
+-- heights 1 and 2 against Comparison.Faces and Comparison.Run.
+
+from sst.Comparison.Equivs use subst_equiv, Π_equiv, Σ_over
+from sst.Comparison.Faces use edges₂, face as face₃, flatten₂, triangle-vertices, vertices₁
+from sst.Comparison.Run use restriction, restriction-at, ψ
+from sst.Placement.Iteration use F, M, columns, columns-laws, program, run
+from sst.Placement.Step use Grades, Laws, advance, assembled, shift
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use start, start_of
+from sst.Tags.Columns use Tag, edge02, ◌∘◌
+from sst.Tags.Fin use Ix, first, next
+from sst.Tags.Finite use by-read, read, reading
+from sst.Tags.Order use tags
+from sst.Tags.Tuples use ordering
+from std.Equiv use comp_iso, Σ_cong_equiv_fst, Σ_cong_equiv_snd
+from std.Nat use suc, suc-add, zero, ℕ, ◌+◌
+from std.Path use ap, fun_ext, refl, subst, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} (op : Operation {ℓ}) (𝔾 : Grades) (law : Laws 𝔾) where
+  -- Stage n: grades, classifier, rows L n X m and restrictions R n X s.
+  abbrev pub G : ℕ → Grades
+  G n = (run op 𝔾 law n).grades
+
+  abbrev pub Fn : ℕ → Type (ℓ + 1)
+  Fn n = F op 𝔾 law n
+
+  abbrev pub L : (n : ℕ) → Fn n → ℕ → Type ℓ
+  L n X m = ((run op 𝔾 law n).at X).bank.L m
+
+  abbrev pub R : (n : ℕ) (X : Fn n) {d m : ℕ} → (G n).T d m → L n X m → L n X d
+  R n X s = ((run op 𝔾 law n).at X).bank.F s
+
+  -- The rows of stage n+1 at a variable n.
+  pub row-rule : (n m : ℕ)
+      → unfold run in
+        (X : Fn n) (E : M op 𝔾 law n X → Type ℓ)
+        → L (suc n) (X, E) m ≡ ((x : L n X (suc m)) × ((t : (G n).T zero (suc m)) → E (R n X t x)))
+  unfolding run advance assembled
+  row-rule n m X E = refl
+
+  -- The first projection is strictly compatible with
+  -- restriction (Step.F⁺).
+  pub restrict-fst : (n : ℕ) {d m : ℕ}
+      → unfold run in
+        (X : Fn n) (E : M op 𝔾 law n X → Type ℓ) (s : (G (suc n)).T d m)
+        → unfold run advance assembled in
+          (u : L (suc n) (X, E) m) → (R (suc n) (X, E) s u).0 ≡ R n X s u.0
+  unfolding run advance assembled
+  restrict-fst n {d} {m} X E s u = refl
+
+  -- Stage 0 rows are vertex lists; stage 1 rows add an edge value per pair.
+  pub row-rule₀ : (m : ℕ) (X : Fn zero) → unfold run start_of start in L zero X m ≡ (𝔾.P m → X)
+  unfolding run start_of start
+  row-rule₀ m X = refl
+
+  -- Totals: Top (suc n) X holds the (n+1)-simplices of X : F (suc n).
+  unfoldable pub Top : (n : ℕ) → Fn n → Type ℓ
+  unfolding run
+  Top zero X = X
+  Top (suc n) X = (b : M op 𝔾 law n X.0) × X.1 b
+
+  -- The vertex type of a truncation.
+  unfoldable pub X₀ : (n : ℕ) → Fn n → Type ℓ
+  unfolding run
+  X₀ zero X = X
+  X₀ (suc n) X = X₀ n X.0
+
+  -- Vertex lists of rows: iterate `.0` down to the vertex bank.
+  unfoldable pub vrow : (n : ℕ) (X : Fn n) (m : ℕ) → L n X m → (G n).P m → X₀ n X
+  unfolding run advance assembled start_of start X₀
+  vrow zero X m x = x
+  vrow (suc n) X m u = vrow n X.0 (suc m) u.0
+
+  pub vrow-face : (n : ℕ) (X : Fn n) {d m : ℕ} (s : (G n).T d m) (x : L n X m)
+      → vrow n X d (R n X s x) ≡ λ v. vrow n X m x ((G n).act s v)
+  unfolding run advance assembled start_of start X₀ vrow
+  vrow-face zero X s x = refl
+  vrow-face (suc n) X s u = vrow-face n X.0 s u.0
+
+  pub row-rule₁ : (m : ℕ) (Y : Fn zero)
+      → unfold run start_of start in
+        (E : M op 𝔾 law zero Y → Type ℓ)
+        → L (suc zero) (Y, E) m
+          ≡ ((u : 𝔾.P (suc m) → Y) × ((l : 𝔾.T zero (suc m)) → E λ v. u (𝔾.act l v)))
+  unfolding run start_of start advance assembled
+  row-rule₁ m Y E = refl
+
+  -- Codimension-one faces of an (n+2)-simplex, t : (G n).T 0 1.
+  unfoldable pub face : (n : ℕ)
+      → unfold run in
+        (X : Fn (suc (suc n))) (t : (G n).T zero (suc zero)) → Top (suc (suc n)) X → Top (suc n) X.0
+  unfolding run advance assembled Top
+  face n X t σ = (R n X.0.0 t σ.0.0, σ.0.1 t)
+
+  -- Vertices of a simplex, and vert (d_t σ) = vert σ ∘ t.
+  unfoldable pub vert :
+      (n : ℕ) → unfold run in (X : Fn (suc n)) → Top (suc n) X → (G n).P zero → X₀ n X.0
+  unfolding run Top
+  vert n X σ = vrow n X.0 zero σ.0
+
+  pub vert-face : (n : ℕ)
+      → unfold run X₀ in
+        (X : Fn (suc (suc n))) (t : (G n).T zero (suc zero)) (σ : Top (suc (suc n)) X)
+        → vert n X.0 (face n X t σ) ≡ λ v. vert (suc n) X σ ((G n).act t v)
+  unfolding run advance assembled Top X₀ vrow face vert
+  vert-face n X t σ = vrow-face n X.0.0 t σ.0.0
+
+  -- The 1-skeleton: iterate `.0` from stage k+1 down to stage 1. The
+  -- row index rises by one per step (`up m k`, propositionally m + k), and
+  -- masks are carried along by `lift₁`, the identity at each numeral.
+  unfoldable pub up : ℕ → ℕ → ℕ
+  up m zero = m
+  up m (suc k) = up (suc m) k
+
+  unfoldable pub D₁ : (k : ℕ) → Fn (suc k) → Fn (suc zero)
+  unfolding run
+  D₁ zero X = X
+  D₁ (suc k) X = D₁ k X.0
+
+  unfoldable pub lift₁ : (k : ℕ) {d m : ℕ} → (G (suc k)).T d m → (G (suc zero)).T (up d k) (up m k)
+  unfolding run up
+  lift₁ zero s = s
+  lift₁ (suc k) s = lift₁ k s
+
+  unfoldable pub skel :
+      (k : ℕ) (X : Fn (suc k)) (m : ℕ) → L (suc k) X m → L (suc zero) (D₁ k X) (up m k)
+  unfolding run advance assembled up D₁
+  skel zero X m x = x
+  skel (suc k) X m u = skel k X.0 (suc m) u.0
+
+  pub skel-face : (k : ℕ) (X : Fn (suc k)) {d m : ℕ} (s : (G (suc k)).T d m) (x : L (suc k) X m)
+      → skel k X d (R (suc k) X s x) ≡ R (suc zero) (D₁ k X) (lift₁ k s) (skel k X m x)
+  unfolding run advance assembled up D₁ lift₁ skel
+  skel-face zero X s x = refl
+  skel-face (suc k) X s u = skel-face k X.0 s u.0
+
+  unfoldable pub skel₁ : (n : ℕ)
+      → unfold run in
+        (X : Fn (suc (suc n))) → Top (suc (suc n)) X → L (suc zero) (D₁ n X.0) (up zero n)
+  unfolding run Top
+  skel₁ n X σ = skel n X.0 zero σ.0
+
+  pub skel₁-face : (k : ℕ)
+      → unfold run in
+        (X : Fn (suc (suc (suc k)))) (t : (G (suc k)).T zero (suc zero))
+        (σ : Top (suc (suc (suc k))) X)
+        → unfold D₁ up in
+          skel₁ k X.0 (face (suc k) X t σ)
+          ≡ R (suc zero) (D₁ k X.0.0) (lift₁ k t) (skel₁ (suc k) X σ)
+  unfolding run advance assembled Top D₁ up face skel skel₁
+  skel₁-face k X t σ = skel-face k X.0.0 t σ.0.0
+
+  -- SSTs: a point of every classifier with links, and strict points
+  -- given by a recursion x (suc n) = (x n, ext n (x n)), with links refl.
+  abbrev pub SST : Type (ℓ + 1)
+  unfolding run
+  SST = (X : (n : ℕ) → Fn n) × ((n : ℕ) → (X (suc n)).0 ≡ X n)
+
+  pub record Strict : Type (ℓ + 1) where
+    pub base : Type ℓ
+    pub ext : (n : ℕ) (X : Fn n) → M op 𝔾 law n X → Type ℓ
+
+  unfoldable pub point : Strict → (n : ℕ) → Fn n
+  unfolding run
+  point S zero = S.base
+  point S (suc n) = (point S n, S.ext n (point S n))
+
+  pub point-suc :
+      (S : Strict) (n : ℕ) → unfold run in point S (suc n) ≡ (point S n, S.ext n (point S n))
+  unfolding run point
+  point-suc S n = refl
+
+  unfoldable pub strict-SST : Strict → SST
+  unfolding run point
+  strict-SST S = (point S, λ n. refl)
+
+-- The columns grades: the shift is reindexing, by conversion.
+pub shift-columns : (σ : ℕ → ℕ) → shift (columns σ) ≡ columns λ k. σ (suc k)
+shift-columns σ = refl
+
+-- The vertices of the face 02 of a triangle, as tags.
+pub edge02-v₀ :
+    unfold ordering in
+    edge02 ∘ (tags zero (suc zero)).1.fun first ≡ (tags zero (suc (suc zero))).1.fun first
+unfolding ordering reading
+edge02-v₀ = by-read _ _ go
+  where
+    go : (j : Ix zero)
+        → unfold ordering in
+          read (edge02 ∘ (tags zero (suc zero)).1.fun first) j
+          ≡ read ((tags zero (suc (suc zero))).1.fun first) j
+    go first = refl
+    go (next x) = elim x [ ]
+
+pub edge02-v₁ :
+    unfold ordering in
+    edge02 ∘ (tags zero (suc zero)).1.fun (next first)
+    ≡ (tags zero (suc (suc zero))).1.fun (next (next first))
+unfolding ordering reading
+edge02-v₁ = by-read _ _ go
+  where
+    go : (j : Ix zero)
+        → unfold ordering in
+          read (edge02 ∘ (tags zero (suc zero)).1.fun (next first)) j
+          ≡ read ((tags zero (suc (suc zero))).1.fun (next (next first))) j
+    go first = refl
+    go (next x) = elim x [ ]
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  abbrev pub 𝔾c : Grades
+  𝔾c = columns λ n. suc n
+
+  abbrev pub lawc : Laws 𝔾c
+  lawc = columns-laws λ n. suc n
+
+  -- The grades path: (run n).grades ≡ columns σ_n, σ_n k = suc (k + n).
+  pub grades-path : (n : ℕ) → G op 𝔾c lawc n ≡ columns λ k. suc (k + n)
+  unfolding run
+  grades-path zero = refl
+  grades-path (suc n) = ap shift (grades-path n) ∙ ap columns (fun_ext λ k. ap suc (suc-add k n))
+
+  -- Masks and vertices of stage n, read through the grades path. At a
+  -- variable n these are paths, not conversions.
+  pub masks-path : (n d m : ℕ) → (G op 𝔾c lawc n).T d m ≡ Tag (suc (d + n)) (suc (m + n))
+  masks-path n d m = ap (λ g. g.T d m) (grades-path n)
+
+  pub vertices-path : (n m : ℕ) → (G op 𝔾c lawc n).P m ≡ Tag zero (suc (m + n))
+  vertices-path n m = ap (λ g. g.P m) (grades-path n)
+
+  -- Restriction at stage 1 is precomposition on both components
+  -- (Comparison.Run.restriction-at).
+  pub restriction₁ :
+      (Y : Type ℓ) (E : (Tag zero (suc zero) → Y) → Type ℓ) {d m : ℕ}
+      (x : (u : Tag zero (suc (suc m)) → Y) × ((l : Tag (suc zero) (suc (suc m)))
+          → E λ v. u (l ∘ v)))
+      (t : Tag (suc (suc d)) (suc (suc m)))
+      → unfold run start_of start advance assembled in
+        R op 𝔾c lawc (suc zero) (Y, E) {d = d} {m = m} t x ≡ (λ u. x.0 (t ∘ u), λ l. x.1 (t ∘ l))
+  unfolding run start_of start advance assembled
+  restriction₁ Y E {d} {m} x t = restriction-at op Y E {d = d} {m = m} x t
+
+  -- The 1-skeleton of d_t σ is the 1-skeleton of σ
+  -- precomposed with (the lift of) t, on vertices and on edge values.
+  pub edge-face : (k : ℕ)
+      → unfold run start_of start advance assembled in
+        (X : Fn op 𝔾c lawc (suc (suc (suc k)))) (t : (G op 𝔾c lawc (suc k)).T zero (suc zero))
+        (σ : Top op 𝔾c lawc (suc (suc (suc k))) X)
+        → unfold D₁ up in
+          skel₁ op 𝔾c lawc k X.0 (face op 𝔾c lawc (suc k) X t σ)
+          ≡ (λ u. (skel₁ op 𝔾c lawc (suc k) X σ).0 (lift₁ op 𝔾c lawc k t ∘ u),
+              λ l. (skel₁ op 𝔾c lawc (suc k) X σ).1 (lift₁ op 𝔾c lawc k t ∘ l))
+  unfolding run start_of start advance assembled D₁ up
+  edge-face k X t σ =
+      skel₁-face op 𝔾c lawc k X t σ
+      ∙ restriction₁ (D₁ op 𝔾c lawc k X.0.0).0 (D₁ op 𝔾c lawc k X.0.0).1
+          (skel₁ op 𝔾c lawc (suc k) X σ) (lift₁ op 𝔾c lawc k t)
+
+  -- Tests at height 1: the faces of a triangle are the restrictions of its
+  -- vertex list, with the edge values of c₁'s list (Faces.L₁).
+  pub triangle-face :
+      unfold run start_of start advance assembled in
+      (X : Fn op 𝔾c lawc (suc (suc zero))) (t : Tag (suc zero) (suc (suc zero)))
+      (σ : Top op 𝔾c lawc (suc (suc zero)) X)
+      → unfold Top in face op 𝔾c lawc zero X t σ ≡ (λ v. σ.0.0 (t ∘ v), σ.0.1 t)
+  unfolding run start_of start advance assembled Top face
+  triangle-face X t σ = refl
+
+  pub triangle-vert :
+      unfold run start_of start advance assembled in
+      (X : Fn op 𝔾c lawc (suc (suc zero))) (t : Tag (suc zero) (suc (suc zero)))
+      (σ : Top op 𝔾c lawc (suc (suc zero)) X)
+      → unfold Top X₀ in
+        (vert op 𝔾c lawc (suc zero) X σ ≡ σ.0.0)
+        × (vert op 𝔾c lawc zero X.0 (face op 𝔾c lawc zero X t σ) ≡ λ v. σ.0.0 (t ∘ v))
+  unfolding run start_of start advance assembled Top face vert vrow
+  triangle-vert X t σ = (refl, refl)
+
+  pub triangle-c₀ :
+      unfold run start_of start advance assembled in
+      (X : Fn op 𝔾c lawc (suc (suc zero))) (σ : Top op 𝔾c lawc (suc (suc zero)) X)
+      → unfold Top in
+        (vertices₁ X.0.0).0 (face op 𝔾c lawc zero X edge02 σ).0
+        ≡ (((edges₂ X.0.0 X.0.1).0 σ.0).0, ((edges₂ X.0.0 X.0.1).0 σ.0).2)
+  unfolding run start_of start advance assembled Top face Σ_cong_equiv_fst Σ_cong_equiv_snd comp_iso
+      vertices₁ edges₂ ordering triangle-vertices Σ_over flatten₂
+  triangle-c₀ X σ = λ i. (σ.0.0 (edge02-v₀ i), σ.0.0 (edge02-v₁ i))
+
+  -- Tests at height 2: the faces of a tetrahedron. Their vertex lists are
+  -- restrictions by conversion; the faces themselves are the literal faces
+  -- of Comparison.Faces up to `restriction` (the stage-0 move centre), and
+  -- ψ, the first factor of c₂, carries d_t σ along exactly that path.
+  pub tetra-vert :
+      unfold run start_of start advance assembled in
+      (X : Fn op 𝔾c lawc (suc (suc (suc zero)))) (t : Tag (suc (suc zero)) (suc (suc (suc zero))))
+      (σ : Top op 𝔾c lawc (suc (suc (suc zero))) X)
+      → unfold Top X₀ in
+        (vert op 𝔾c lawc (suc (suc zero)) X σ ≡ σ.0.0.0)
+        × (vert op 𝔾c lawc (suc zero) X.0 (face op 𝔾c lawc (suc zero) X t σ) ≡ λ v. σ.0.0.0 (t ∘ v))
+  unfolding run start_of start advance assembled Top face vert vrow
+  tetra-vert X t σ = (refl, refl)
+
+  pub tetra-face :
+      unfold run start_of start advance assembled in
+      (X : Fn op 𝔾c lawc (suc (suc (suc zero)))) (t : Tag (suc (suc zero)) (suc (suc (suc zero))))
+      (σ : Top op 𝔾c lawc (suc (suc (suc zero))) X)
+      → unfold Top in (face op 𝔾c lawc (suc zero) X t σ).0 ≡ face₃ X.0.0.0 X.0.0.1 t σ.0.0
+  unfolding run start_of start advance assembled Top face
+  tetra-face X t σ = restriction op X.0.0.0 X.0.0.1 σ.0.0 t
+
+  pub tetra-ψ :
+      unfold program run start_of start advance assembled in
+      (X : Fn op 𝔾c lawc (suc (suc (suc zero)))) (σ : Top op 𝔾c lawc (suc (suc (suc zero))) X)
+      → unfold Top in
+        (ψ op X.0).0 σ.0
+        ≡ (σ.0.0, λ t. subst X.0.1 (tetra-face X t σ) (face op 𝔾c lawc (suc zero) X t σ).1)
+  unfolding run start_of start advance assembled Top face tetra-face ψ program Σ_cong_equiv_snd
+      Π_equiv subst_equiv comp_iso
+  tetra-ψ X σ = refl

@@ -1,0 +1,154 @@
+-- sst.Base.FiniteInduction — induction over finite types, and its uses in the
+-- block construction: finite
+-- choice, a common bound for finitely many numbers, decidability of fibres
+-- of maps from a finite type into a discrete one, and an injection into ℕ.
+
+from sst.Base.Finite use Finite, ◌↪◌
+from std.Equiv use Fiber, equiv_to_iso, iso_to_equiv, ◌≃◌
+from std.HLevel use hedberg, Σ_prop_path
+from std.Logic use Dec-prop, inl, inr, ∥∥₁_elim, ∥∥₁_map, ∥∥₁_prop, ◌⊎◌
+from std.Nat use
+    Fin, Fin-val_path, le-add_left, le-add_right, le_of_suc-le-suc, suc, suc-le-suc, zero, zero-le,
+    ℕ, ◌+◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Univalence use ua
+
+-- ── Fin (suc r) is Unit ⊎ Fin r
+
+fin-out' : {r : ℕ} (i : ℕ) → i ≤ r → Unit {0} ⊎ Fin r
+fin-out' zero h = inl (record {})
+fin-out' (suc i) h = inr (i, h)
+
+fin-out : {r : ℕ} → Fin (suc r) → Unit {0} ⊎ Fin r
+fin-out x = fin-out' x.0 (le_of_suc-le-suc x.1)
+
+fin-in : {r : ℕ} → Unit {0} ⊎ Fin r → Fin (suc r)
+fin-in (inl t) = (zero, suc-le-suc zero-le)
+fin-in (inr x) = (suc x.0, suc-le-suc x.1)
+
+fin-in-out' : {r : ℕ} (i : ℕ) (h : i ≤ r) → (fin-in (fin-out' i h)).0 ≡ i
+unfolding fin-in fin-out'
+fin-in-out' zero h = refl
+fin-in-out' (suc i) h = refl
+
+fin-out-in : {r : ℕ} (w : Unit {0} ⊎ Fin r) → fin-out (fin-in w) ≡ w
+unfolding fin-in fin-out fin-out'
+fin-out-in (inl t) = refl
+fin-out-in (inr x) = refl
+
+pub fin-suc : (r : ℕ) → Fin (suc r) ≃ (Unit {0} ⊎ Fin r)
+unfolding fin-out
+fin-suc r = iso_to_equiv record {
+  fun = fin-out;
+  inv = fin-in;
+  rinv = fin-out-in;
+  linv =
+      λ x. Fin-val_path {i = fin-in (fin-out x)} {j = x} (fin-in-out' x.0 (le_of_suc-le-suc x.1));
+}
+
+pub fin-zero : Fin zero ≃ ⊥
+fin-zero = iso_to_equiv record {
+  fun = λ x. elim x.1 [ ];
+  inv = λ b. elim b [ ];
+  rinv = λ b. elim b [ ];
+  linv = λ x. elim x.1 [ ];
+}
+
+-- ── Induction
+
+mod _ {κ} (Q : Type 0 → Type κ) (q0 : Q ⊥) (qs : (A : Type 0) → Q A → Q (Unit {0} ⊎ A)) where
+  pub fin_ind : (r : ℕ) → Q (Fin r)
+  fin_ind zero = subst Q (sym (ua fin-zero)) q0
+  fin_ind (suc r) = subst Q (sym (ua (fin-suc r))) (qs (Fin r) (fin_ind r))
+
+  -- For a family of propositions, every finite type.
+  pub finite_ind : ((A : Type 0) → IsProp (Q A)) → (J : Type 0) → Finite J → Q J
+  finite_ind hQ J f = ∥∥₁_elim f (hQ J) λ e. subst Q (ua e.1) (fin_ind e.0)
+
+-- ── Finite choice
+
+mod _ {κ} where
+  abbrev ChoiceAt : Type 0 → Type (κ + 1)
+  ChoiceAt A = (P : A → Type κ) → ((a : A) → ∥ P a ∥₁) → ∥ ((a : A) → P a) ∥₁
+
+  choice-cons : (A : Type 0) (P : Unit {0} ⊎ A → Type κ)
+      → P (inl (record {}))
+      → ((a : A) → P (inr a))
+      → (w : Unit {0} ⊎ A) → P w
+  choice-cons A P p0 f (inl t) = p0
+  choice-cons A P p0 f (inr a) = f a
+
+  pub finite_choice : (J : Type 0) → Finite J → ChoiceAt J
+  finite_choice =
+      finite_ind ChoiceAt (λ P h. ∣ (λ b. elim b [ ]) ∣₁)
+        (λ A ih P h.
+          ∥∥₁_elim (h (inl (record {}))) ∥∥₁_prop
+            λ p0. ∥∥₁_map (ih (λ a. P (inr a)) λ a. h (inr a)) λ f. choice-cons A P p0 f)
+        λ A. Π-prop-trunc A
+    where
+      Π-prop-trunc : (A : Type 0) → IsProp (ChoiceAt A)
+      Π-prop-trunc A c c' = λ i P h. ∥∥₁_prop (c P h) (c' P h) i
+
+-- ── A common bound for finitely many numbers
+
+abbrev BoundAt : Type 0 → Type 0
+BoundAt A = (f : A → ℕ) → ∥ ((N : ℕ) × ((a : A) → f a ≤ N)) ∥₁
+
+bound-cons : (A : Type 0) (f : Unit {0} ⊎ A → ℕ) (N : ℕ)
+    → ((a : A) → f (inr a) ≤ N)
+    → (w : Unit {0} ⊎ A) → f w ≤ f (inl (record {})) + N
+bound-cons A f N h (inl t) = le-add_right (f (inl t)) N
+bound-cons A f N h (inr a) = le-trans' (h a) (le-add_left N (f (inl (record {}))))
+  where
+    le-trans' : {a b c : ℕ} → a ≤ b → b ≤ c → a ≤ c
+    le-trans' zero-le q = zero-le
+    le-trans' (suc-le-suc p) (suc-le-suc q) = suc-le-suc (le-trans' p q)
+
+pub finite_bound : (J : Type 0) → Finite J → BoundAt J
+finite_bound =
+    finite_ind BoundAt (λ f. ∣ (zero, λ b. elim b [ ]) ∣₁)
+      (λ A ih f.
+        ∥∥₁_map (ih λ a. f (inr a)) λ Nh. (f (inl (record {})) + Nh.0, bound-cons A f Nh.0 Nh.1))
+      λ A c c' i f. ∥∥₁_prop (c f) (c' f) i
+
+-- ── Fibres of maps out of a finite type
+
+-- The fibres of an injection into a set are propositions.
+pub fib_prop {ℓ ℓ'} :
+    {A : Type ℓ} {K : Type ℓ'} → IsSet K → (a : A ↪ K) (u : K) → IsProp (Fiber a.0 u)
+fib_prop sK a u x x' = Σ_prop_path (λ v. sK (a.0 v) u) (a.1 x.0 x'.0 (x.1 ∙ sym x'.1))
+
+mod _ {ℓ} {K : Type ℓ} (dK : Discrete K) where
+  abbrev DecAt : Type 0 → Type ℓ
+  DecAt A = (a : A ↪ K) (u : K) → Dec (Fiber a.0 u)
+
+  dec-cons : (A : Type 0) (a : Unit {0} ⊎ A → K) (u : K)
+      → Dec (a (inl (record {})) ≡ u)
+      → Dec (Fiber (λ x. a (inr x)) u)
+      → Dec (Fiber a u)
+  dec-cons A a u (yes p) r = yes (inl (record {}), p)
+  dec-cons A a u (no n) (yes q) = yes (inr q.0, q.1)
+  dec-cons A a u (no n) (no n') = no λ w. go w.0 w.1
+    where
+      go : (x : Unit {0} ⊎ A) → a x ≡ u → ⊥
+      go (inl t) p = n p
+      go (inr x) p = n' (x, p)
+
+  -- Membership in the image of an injection from a finite type is decidable.
+  pub finite_dec_fib : (J : Type 0) → Finite J → DecAt J
+  finite_dec_fib =
+      finite_ind DecAt (λ a u. no λ w. elim w.0 [ ])
+        (λ A ih a u.
+          dec-cons A a.0 u (dK (a.0 (inl (record {}))) u)
+            (ih (λ x. a.0 (inr x), λ x x' p. ap (λ w. w) (inr-inj (a.1 (inr x) (inr x') p))) u))
+        λ A c c' i a u. Dec-prop (fib_prop (hedberg dK) a u) (c a u) (c' a u) i
+    where
+      inr-inj : {A : Type 0} {x x' : A} → ◌≡◌ {A = Unit {0} ⊎ A} (inr x) (inr x') → x ≡ x'
+      inr-inj {x = x} p = ap (λ w. elim w [ inl t ↦ x | inr z ↦ z ]) p
+
+-- An injection of a finite type into ℕ.
+pub finite_inj_nat : (J : Type 0) → Finite J → ∥ (J ↪ ℕ) ∥₁
+finite_inj_nat J f = ∥∥₁_map f λ e.
+    let I = equiv_to_iso e.1 in
+    (λ j. (I.inv j).0,
+      λ x x' p. sym (I.rinv x) ∙ ap I.fun (Fin-val_path {i = I.inv x} {j = I.inv x'} p) ∙ I.rinv x')

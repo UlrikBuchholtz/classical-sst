@@ -1,0 +1,202 @@
+-- The two display horns. On [m+2] we keep
+-- the faces containing vertex 0 (false) or vertex 1 (true). Each missing
+-- face pairs with the next higher face obtained by adding that vertex.
+
+from sst.Cat.HornTags use δ₁
+from sst.Cat.Segal use cancel-left, ε₀₁, ν₀
+from sst.Cat.Splits use cons0, dz, restrict-tag, restrict-vertex, tag-diag, tag-over, Π-sum
+from sst.Comparison.Equivs use ×_equiv
+from sst.Tags.Columns use Tag, edge03, face013, id, ◌∘◌
+from sst.Tags.Finite use tag-path
+from sst.Tags.Sections use sections
+from std.Bool use Bool, false, true
+from std.Equiv use IsEquiv, comp_equiv, comp_iso, id_equiv, iso_to_equiv, ◌≃◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, subst, ◌≡◌
+
+-- A face containing both vertices is either 01 itself or has a
+-- nonempty remainder in the tail starting at 2.
+abbrev Both : ℕ → ℕ → Type 0
+Both zero m = Unit {0}
+Both (suc d) m = Tag d m
+
+abbrev both : (d m : ℕ) → Both d m → Tag (suc d) (suc (suc m))
+both zero m u = ε₀₁ m
+both (suc d) m t = cons0 (cons0 t)
+
+abbrev pub Keep : Bool → ℕ → ℕ → Type 0
+Keep false d m = Tag d (suc m)
+Keep true d m = Both d m ⊎ Tag d m
+
+abbrev pub keep : (i : Bool) (d m : ℕ) → Keep i d m → Tag (suc d) (suc (suc m))
+keep false d m k = cons0 k
+keep true d m (inl k) = both d m k
+keep true d m (inr k) = dz (suc m) ∘ cons0 k
+
+abbrev pub miss : (i : Bool) (d m : ℕ) → Keep i (suc d) m → Tag (suc d) (suc (suc m))
+miss false d m k = dz (suc m) ∘ k
+miss true d m (inl k) = cons0 (dz m ∘ k)
+miss true d m (inr k) = dz (suc m) ∘ dz m ∘ k
+
+abbrev pub gap : Bool → (d : ℕ) → Tag (suc d) (suc (suc d))
+gap false d = dz (suc d)
+gap true d = δ₁ d
+
+-- The distinguished vertex has local position 1 only if it is 1 and
+-- the upper face also contains 0.
+abbrev pub which : (i : Bool) (d m : ℕ) → Keep i (suc d) m → Bool
+which false d m k = false
+which true d m (inl k) = true
+which true d m (inr k) = false
+
+abbrev pub hit : (i : Bool) (d m : ℕ) (k : Keep i (suc d) m)
+    → keep i (suc d) m k ∘ gap (which i d m k) d ≡ miss i d m k
+hit false d m k = refl
+hit true d m (inl k) = tag-path _ _ refl
+hit true d m (inr k) = refl
+
+abbrev pub inside : (i : Bool) (d m : ℕ) (k : Keep i (suc d) m) (l : Keep (which i d m k) d d)
+    → (j : Keep i d m) × (keep i (suc d) m k ∘ keep (which i d m k) d d l ≡ keep i d m j)
+inside false d m k l = (k ∘ l, tag-path _ _ refl)
+inside true d m (inr k) l = (inr (k ∘ l), tag-path _ _ refl)
+inside true d m (inl k) (inr l) = (inr (k ∘ l), tag-path _ _ refl)
+inside true zero m (inl k) (inl l) = (inl tt, tag-path _ _ refl)
+inside true (suc d) m (inl k) (inl l) = (inl (k ∘ l), tag-path _ _ refl)
+
+-- Split at 0, then split the faces containing 0 at 1. In the edge
+-- case the literal ε₀₁ and cons0 (ν₀ m) agree on bits.
+abbrev front {ℓ} :
+    (d m : ℕ) (P : Tag (suc d) (suc (suc m)) → Type ℓ) (e : Both d m → Tag (suc d) (suc (suc m)))
+    → Type ℓ
+front d m P e =
+    IsEquiv
+      {B = (((k : Both d m) → P (e k)) × ((k : Tag d m) → P (cons0 (dz m ∘ k))))
+        × ((k : Tag (suc d) (suc m)) → P (dz (suc m) ∘ k))}
+      λ (f : (t : Tag (suc d) (suc (suc m))) → P t).
+        ((λ k. f (e k), λ k. f (cons0 (dz m ∘ k))), λ k. f (dz (suc m) ∘ k))
+
+front-equiv {ℓ} : (d m : ℕ) (P : Tag (suc d) (suc (suc m)) → Type ℓ) → front d m P (both d m)
+unfolding comp_iso ×_equiv
+front-equiv zero m P =
+    subst (front zero m P) (λ i k. tag-path (cons0 (ν₀ m)) (ε₀₁ m) refl i)
+      (comp_equiv (iso_to_equiv (restrict-tag zero (suc m) P)) (
+        ×_equiv
+          (comp_equiv (iso_to_equiv (restrict-vertex m λ k. P (cons0 k))) (
+            iso_to_equiv record {
+              fun = λ u. (λ k. u.0, u.1);
+              inv = λ u. (u.0 tt, u.1);
+              linv = λ u. refl;
+              rinv = λ u. refl;
+            }))
+          (id_equiv ((k : Tag 1 (suc m)) → P (dz (suc m) ∘ k))))).1
+front-equiv (suc d) m P =
+    (comp_equiv (iso_to_equiv (restrict-tag (suc d) (suc m) P)) (
+      ×_equiv (iso_to_equiv (restrict-tag d m λ k. P (cons0 k)))
+        (id_equiv ((k : Tag (suc (suc d)) (suc m)) → P (dz (suc m) ∘ k))))).1
+
+-- Split the tail at 1 as well. Exchange the middle factors so that
+-- the two families containing 1 come first, then combine each pair.
+pub split-equiv {ℓ} : (i : Bool) (d m : ℕ) (P : Tag (suc d) (suc (suc m)) → Type ℓ)
+    → IsEquiv
+        {B = ((k : Keep i d m) → P (keep i d m k)) × ((k : Keep i (suc d) m) → P (miss i d m k))}
+        λ (f : (t : Tag (suc d) (suc (suc m))) → P t).
+          (λ k. f (keep i d m k), λ k. f (miss i d m k))
+unfolding comp_iso ×_equiv
+split-equiv false d m P = (iso_to_equiv (restrict-tag d (suc m) P)).1
+split-equiv true d m P =
+    cancel-left
+      (×_equiv (iso_to_equiv (Π-sum λ k. P (keep true d m k)))
+        (iso_to_equiv (Π-sum λ k. P (miss true d m k))))
+      (λ f. (λ k. f (keep true d m k), λ k. f (miss true d m k)))
+      (comp_equiv (_, front-equiv d m P)
+        (comp_equiv
+          (×_equiv
+            (id_equiv (((k : Both d m) → P (both d m k)) × ((k : Tag d m) → P (cons0 (dz m ∘ k)))))
+            (iso_to_equiv (restrict-tag d m λ k. P (dz (suc m) ∘ k))))
+          (iso_to_equiv record {
+            fun = λ u. ((u.0.0, u.1.0), (u.0.1, u.1.1));
+            inv = λ u. ((u.0.0, u.1.0), (u.0.1, u.1.1));
+            linv = λ u. refl;
+            rinv = λ u. refl;
+          }))).1
+
+abbrev pub split {ℓ} : (i : Bool) (d m : ℕ) (P : Tag (suc d) (suc (suc m)) → Type ℓ)
+    → ((t : Tag (suc d) (suc (suc m))) → P t)
+      ≃ (((k : Keep i d m) → P (keep i d m k)) × ((k : Keep i (suc d) m) → P (miss i d m k)))
+split i d m P = (λ f. (λ k. f (keep i d m k), λ k. f (miss i d m k)), split-equiv i d m P)
+
+-- In the facet dimension the sole upper face is the whole simplex.
+abbrev top : (i : Bool) (d : ℕ) → Keep i (suc d) d
+top false d = id
+top true d = inl id
+
+unique : (i : Bool) (d : ℕ) (k : Keep i (suc d) d) → top i d ≡ k
+unique false d k = tag-diag (suc d) k
+unique true d (inl k) = ap inl (tag-diag d k)
+unique true d (inr k) = absurd (tag-over d k)
+
+opposite : (i : Bool) (d : ℕ) → miss i d d (top i d) ≡ gap i d
+opposite false d = refl
+opposite true d = tag-path _ _ refl
+
+at-top {ℓ} : (i : Bool) (d : ℕ) (Q : Keep i (suc d) d → Type ℓ)
+    → ((k : Keep i (suc d) d) → Q k) ≃ Q (top i d)
+at-top i d Q =
+    comp_equiv
+      (iso_to_equiv (
+        sections {I = Unit {0}}
+          record { fun = λ u. top i d; inv = λ k. tt; linv = λ u. refl; rinv = unique i d } Q))
+      (iso_to_equiv record { fun = λ f. f tt; inv = λ q u. q; linv = λ f. refl; rinv = λ q. refl })
+
+pub facets-equiv {ℓ} : (i : Bool) (d : ℕ) (P : Tag (suc d) (suc (suc d)) → Type ℓ)
+    → IsEquiv {B = ((k : Keep i d d) → P (keep i d d k)) × P (gap i d)}
+        λ (f : (s : Tag (suc d) (suc (suc d))) → P s). (λ k. f (keep i d d k), f (gap i d))
+unfolding comp_iso ×_equiv at-top
+facets-equiv i d P =
+    subst
+      (λ t.
+        IsEquiv {B = ((k : Keep i d d) → P (keep i d d k)) × P t}
+          λ (f : (s : Tag (suc d) (suc (suc d))) → P s). (λ k. f (keep i d d k), f t))
+      (opposite i d)
+      (comp_equiv (split i d d P) (
+        ×_equiv (id_equiv ((k : Keep i d d) → P (keep i d d k)))
+          (at-top i d λ k. P (miss i d d k)))).1
+
+abbrev pub facets {ℓ} : (i : Bool) (d : ℕ) (P : Tag (suc d) (suc (suc d)) → Type ℓ)
+    → ((t : Tag (suc d) (suc (suc d))) → P t)
+      ≃ (((k : Keep i d d) → P (keep i d d k)) × P (gap i d))
+facets i d P = (λ f. (λ k. f (keep i d d k), f (gap i d)), facets-equiv i d P)
+
+split-test {ℓ} :
+    (i : Bool) (d m : ℕ) (P : Tag (suc d) (suc (suc m)) → Type ℓ)
+    (f : (t : Tag (suc d) (suc (suc m))) → P t)
+    → (split i d m P).0 f ≡ (λ k. f (keep i d m k), λ k. f (miss i d m k))
+split-test i d m P f = refl
+
+facets-test {ℓ} :
+    (i : Bool) (d : ℕ) (P : Tag (suc d) (suc (suc d)) → Type ℓ)
+    (f : (t : Tag (suc d) (suc (suc d))) → P t)
+    → (facets i d P).0 f ≡ (λ k. f (keep i d d k), f (gap i d))
+facets-test i d P f = refl
+
+edges-test : (m : ℕ) (k : Tag zero m)
+    → (keep true zero m (inl tt) ≡ ε₀₁ m)
+      × (keep true zero m (inr k) ≡ dz (suc m) ∘ cons0 k)
+      × (keep false zero m (dz m ∘ k) ≡ cons0 (dz m ∘ k))
+      × (miss true zero m (inl k) ≡ cons0 (dz m ∘ k))
+edges-test m k = (refl, refl, refl, refl)
+
+-- In the tetrahedron opposite 1, the partners of 012, 013 and 123
+-- are 02, 03 and 23. The last pair uses the horn opposite local 0.
+tetrahedron :
+    (keep true 1 1 (inl (ν₀ 0)) ≡ cons0 (ε₀₁ 0))
+    × (miss true 0 1 (inl (ν₀ 0)) ≡ cons0 (dz 1 ∘ ν₀ 0))
+    × (keep true 1 1 (inl (dz 0)) ≡ face013)
+    × (miss true 0 1 (inl (dz 0)) ≡ edge03)
+    × (keep true 1 1 (inr id) ≡ dz 2)
+    × (miss true 0 1 (inr id) ≡ dz 2 ∘ dz 1)
+    × (which true 0 1 (inl (dz 0)) ≡ true)
+    × (which true 0 1 (inr id) ≡ false)
+tetrahedron = (tag-path _ _ refl, refl, tag-path _ _ refl, tag-path _ _ refl, tag-path _ _ refl,
+    refl, refl, refl)

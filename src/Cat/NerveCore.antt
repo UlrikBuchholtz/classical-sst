@@ -1,0 +1,326 @@
+-- sst.Cat.NerveCore — list induction for nerves of precategories,
+-- independent of the run.
+--
+-- For a precategory C, a "good skeleton" on the vertices Tag 0 j is a
+-- vertex list, an edge at every pair (Tag 1 j) and a composition equation
+-- at every triple (Tag 2 j). The décalage map of good skeleta, which reads
+-- the edge 01 and the face d₀, is an equivalence (`core`): splitting at
+-- vertex 0 (sst.Cat.Splits), a good skeleton on j+3 vertices is a good
+-- skeleton on j+2 vertices with a cone from the new vertex, and a cone is
+-- determined by its leg to vertex 1 (`cone-leg-equiv`; the other legs are
+-- composites, unique because the equations are propositions).
+
+from sst.Base.ColimitFacts use IsEquiv-htpy
+from sst.Cat.Segal use cancel-left, comp-IsEquiv, ε₀₁, ν₀, ν₁
+from sst.Cat.Splits use
+    cons0, dz, e01, e02, e12, restrict-tag, restrict-vertex, vertex-fun, vertex-split, v₀
+from sst.Comparison.Equivs use Σ_over
+from sst.Tags.Columns use Tag, id, ◌∘◌
+from sst.Tags.Fin use Fin, first, next
+from sst.Tags.Finite use by-read, read, tag-path, tags-set
+from std.Bool use cond, false, true
+from std.Equiv use
+    IsContr, IsEquiv, comp_equiv, comp_iso, id_equiv, iso_to_equiv, Σ_cong_equiv_fst,
+    Σ_cong_equiv_snd, ◌≃◌
+from std.HLevel use Π_prop, Σ_prop_path
+from std.Logic use inl, inr
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, contract, fun_ext, path_j, path_j', refl, subst, subst_refl, sym, ◌∙◌, ◌≡◌
+
+-- ── Precategories (CK Def 2.1 without units)
+
+pub record Precat {ℓ} : Type (ℓ + 1) where
+  pub Ob : Type ℓ
+  pub Hom : Ob → Ob → Type ℓ
+  pub hom-set : (a b : Ob) → IsSet (Hom a b)
+  pub comp : {a b c : Ob} → Hom b c → Hom a b → Hom a c
+  pub assoc : {a b c d : Ob} (h : Hom c d) (g : Hom b c) (f : Hom a b)
+      → comp (comp h g) f ≡ comp h (comp g f)
+
+-- ── Tags of small shapes
+
+fin1 : (a b : Fin (suc zero)) → a ≡ b
+fin1 first first = refl
+fin1 first (next b) = elim b [ ]
+fin1 (next a) b = elim a [ ]
+
+pub tag00 : (w : Tag zero zero) → id ≡ w
+tag00 w = by-read id w λ i. fin1 (read id i) (read w i)
+
+-- Functions on the vertices of an edge agree if they agree at both ends.
+pub tag01-ext {ℓ} : {A : Type ℓ} (f g : Tag zero (suc zero) → A)
+    → f v₀ ≡ g v₀
+    → f ν₁ ≡ g ν₁
+    → (t : Tag zero (suc zero)) → f t ≡ g t
+tag01-ext {A = A} f g h₀ h₁ t =
+    subst (λ s. f s ≡ g s) ((vertex-split zero).rinv t) (go ((vertex-split zero).inv t))
+  where
+    go : (x : _) → f (vertex-fun zero x) ≡ g (vertex-fun zero x)
+    go (inl u) = h₀
+    go (inr w) = path_j (λ w' q. f (dz zero ∘ w') ≡ g (dz zero ∘ w')) h₁ (tag00 w)
+
+-- The two vertices of an edge, as a function.
+abbrev pub pair {ℓ} : {A : Type ℓ} → A → A → Tag zero (suc zero) → A
+pair x y t = cond (t.bits (true, false)) x y
+
+unfoldable pub vertices-equiv {ℓ} : (A : Type ℓ) → (Tag zero (suc zero) → A) ≃ (A × A)
+vertices-equiv A = iso_to_equiv record {
+  fun = λ b. (b v₀, b ν₁);
+  inv = λ xy. pair xy.0 xy.1;
+  rinv = λ xy. refl;
+  linv = λ b. fun_ext (tag01-ext (pair (b v₀) (b ν₁)) b refl refl);
+}
+
+-- ── Contractibility helpers
+
+pub Σ-prop-contr {ℓ ℓ'} : {A : Type ℓ} {B : A → Type ℓ'} (c : IsContr A)
+    → ((a : A) → IsProp (B a))
+    → B c.0
+    → IsContr ((a : A) × B a)
+Σ-prop-contr {B = B} c h b = ((c.0, b), λ u. Σ_prop_path h (c.1 u.0))
+
+-- The first projection of a Σ-type with contractible fibres.
+pub proj-equiv {ℓ ℓ'} :
+    {A : Type ℓ} {B : A → Type ℓ'} → ((a : A) → IsContr (B a)) → IsEquiv λ (u : (a : A) × B a). u.0
+proj-equiv {A = A} {B = B} c =
+    (iso_to_equiv {A = (a : A) × B a} {B = A} record {
+      fun = λ u. u.0;
+      inv = λ a. (a, (c a).0);
+      rinv = λ a. refl;
+      linv = λ u i. (u.0, sym ((c u.0).1 u.1) i);
+    }).1
+
+-- The based fibre (as sst.Cat.Segal.based-fibre, but unfoldable).
+mod _ {ℓ κ} {K : Type ℓ} (C : K → Type κ) (k : K) where
+  pub bf-linv : (x : K) (p : x ≡ k) (c : C x)
+      → ◌≡◌ {A = (k' : K) × C k' × (k' ≡ k)} (k, subst C p c, refl) (x, c, p)
+  bf-linv x p c =
+      path_j'
+        (λ x' p'.
+          (c' : C x') → ◌≡◌ {A = (k' : K) × C k' × (k' ≡ k)} (k, subst C p' c', refl) (x', c', p'))
+        (λ c' i. (k, subst_refl C c' i, refl)) p c
+
+  unfoldable pub based-fibre : ((k' : K) × C k' × (k' ≡ k)) ≃ C k
+  based-fibre = iso_to_equiv record {
+    fun = λ w. subst C w.2 w.1;
+    inv = λ c. (k, c, refl);
+    rinv = λ c. subst_refl C c;
+    linv = λ w. bf-linv w.0 w.2 w.1;
+  }
+
+mod _ {ℓ} (C : Precat {ℓ}) where
+  -- ── Good skeleta
+
+  abbrev pub H : {j : ℕ} → (Tag zero j → C.Ob) → Tag (suc zero) j → Type ℓ
+  H u l = C.Hom (u (l ∘ v₀)) (u (l ∘ ν₁))
+
+  abbrev pub Good : {j : ℕ} (u : Tag zero j → C.Ob) → ((l : Tag (suc zero) j) → H u l) → Type ℓ
+  Good {j} u e = (t : Tag (suc (suc zero)) j) → C.comp (e (t ∘ e12)) (e (t ∘ e01)) ≡ e (t ∘ e02)
+
+  pub Good-prop :
+      {j : ℕ} (u : Tag zero j → C.Ob) (e : (l : Tag (suc zero) j) → H u l) → IsProp (Good u e)
+  Good-prop u e = Π_prop λ t. C.hom-set _ _ _ _
+
+  abbrev pub GS : ℕ → Type ℓ
+  GS j = (u : Tag zero j → C.Ob) × (e : (l : Tag (suc zero) j) → H u l) × Good u e
+
+  abbrev pub Edge : Type ℓ
+  Edge = (b : Tag zero (suc zero) → C.Ob) × C.Hom (b v₀) (b ν₁)
+
+  abbrev pub DecS : ℕ → Type ℓ
+  DecS j = (e : Edge) × ((s : GS (suc j)) × (e.0 ν₁ ≡ s.0 (ν₀ j)))
+
+  -- The face d₀ of a good skeleton.
+  abbrev pub d₀S : (j : ℕ) → GS (suc (suc j)) → GS (suc j)
+  d₀S j s = (λ w. s.0 (dz (suc j) ∘ w), λ l. s.1 (dz (suc j) ∘ l), λ t. s.2 (dz (suc j) ∘ t))
+
+  -- The décalage map, for an edge ε whose target is vertex 0 of d₀.
+  abbrev pub φ : (j : ℕ) (ε : Tag (suc zero) (suc (suc j)))
+      → ε ∘ ν₁ ≡ dz (suc j) ∘ ν₀ j
+      → GS (suc (suc j))
+      → DecS j
+  φ j ε c s = ((λ v. s.0 (ε ∘ v), s.1 ε), (d₀S j s, ap s.0 c))
+
+  -- ── Cones from a vertex
+
+  abbrev pub Cone : {j : ℕ} → C.Ob → GS (suc j) → Type ℓ
+  Cone {j} a s =
+      (f : (w : Tag zero (suc j)) → C.Hom a (s.0 w)) × ((l : Tag (suc zero) (suc j))
+        → C.comp (s.1 l) (f (l ∘ v₀)) ≡ f (l ∘ ν₁))
+
+  abbrev pub cone-leg : {j : ℕ} (a : C.Ob) (s : GS (suc j)) → Cone a s → C.Hom a (s.0 (ν₀ j))
+  cone-leg {j} a s c = c.0 (ν₀ j)
+
+  -- The rest of a cone, given its leg f to vertex 0.
+  abbrev Rest : (j : ℕ) (a : C.Ob) (s : GS (suc j)) → C.Hom a (s.0 (ν₀ j)) → Type ℓ
+  Rest j a s f =
+      (g : (w : Tag zero j) → C.Hom a (s.0 (dz j ∘ w))) × ((w : Tag zero j)
+        → C.comp (s.1 (cons0 w)) f ≡ g w)
+      × ((l : Tag (suc zero) j) → C.comp (s.1 (dz j ∘ l)) (g (l ∘ v₀)) ≡ g (l ∘ ν₁))
+
+  rest-contr :
+      (j : ℕ) (a : C.Ob) (s : GS (suc j)) (f : C.Hom a (s.0 (ν₀ j))) → IsContr (Rest j a s f)
+  rest-contr j a s f =
+      ((c.0.0.0, c.0.0.1, c.0.1), λ u. ap (λ z. (z.0.0, z.0.1, z.1)) (c.1 ((u.0, u.1), u.2)))
+    where
+      X : (w : Tag zero j) → C.Hom a (s.0 (dz j ∘ w))
+      X w = C.comp (s.1 (cons0 w)) f
+
+      Third : ((w : Tag zero j) → C.Hom a (s.0 (dz j ∘ w))) → Type ℓ
+      Third g = (l : Tag (suc zero) j) → C.comp (s.1 (dz j ∘ l)) (g (l ∘ v₀)) ≡ g (l ∘ ν₁)
+
+      singl :
+          IsContr
+            ((g : (w : Tag zero j) → C.Hom a (s.0 (dz j ∘ w))) × ((w : Tag zero j) → X w ≡ g w))
+      singl =
+          ((X, λ w. refl), λ u. sym λ i. (λ w. (contract (u.1 w) i).0, λ w. (contract (u.1 w) i).1))
+
+      c : IsContr (
+          (z : (g : (w : Tag zero j) → C.Hom a (s.0 (dz j ∘ w))) × ((w : Tag zero j) → X w ≡ g w))
+          × Third z.0)
+      c =
+          Σ-prop-contr {B = λ z. Third z.0} singl (λ z. Π_prop λ l. C.hom-set _ _ _ _)
+            λ l.
+              sym (C.assoc (s.1 (dz j ∘ l)) (s.1 (cons0 (l ∘ v₀))) f)
+              ∙ ap (λ h. C.comp h f) (s.2 (cons0 l))
+
+  -- A cone is its leg to vertex 0.
+  pub cone-leg-equiv : (j : ℕ) (a : C.Ob) (s : GS (suc j)) → IsEquiv (cone-leg a s)
+  unfolding Σ_over Σ_cong_equiv_snd Σ_cong_equiv_fst comp_iso
+  cone-leg-equiv j a s =
+      IsEquiv-htpy (λ c. (split.0 c).0) (cone-leg a s) (λ c. refl)
+        (comp-IsEquiv split.0 (λ u. u.0) split.1 (proj-equiv (rest-contr j a s)))
+    where
+      split : Cone a s ≃ ((f : C.Hom a (s.0 (ν₀ j))) × Rest j a s f)
+      split =
+          comp_equiv
+            (Σ_over
+              (λ fg.
+                ((w : Tag zero j) → C.comp (s.1 (cons0 w)) fg.0 ≡ fg.1 w)
+                × ((l : Tag (suc zero) j)
+                    → C.comp (s.1 (dz j ∘ l)) (fg.1 (l ∘ v₀)) ≡ fg.1 (l ∘ ν₁)))
+              (iso_to_equiv (restrict-vertex j λ w. C.Hom a (s.0 w)))
+              λ f. iso_to_equiv (restrict-tag zero j λ l. C.comp (s.1 l) (f (l ∘ v₀)) ≡ f (l ∘ ν₁)))
+            (iso_to_equiv record {
+              fun = λ z. (z.0.0, (z.0.1, z.1.0, z.1.1));
+              inv = λ z. ((z.0, z.1.0), (z.1.1, z.1.2));
+              rinv = λ z. refl;
+              linv = λ z. refl;
+            })
+
+  -- ── Splitting a good skeleton at vertex 0
+
+  abbrev pub SP : ℕ → Type ℓ
+  SP j = (a : C.Ob) × ((s : GS (suc j)) × Cone a s)
+
+  abbrev pub sp : (j : ℕ) → GS (suc (suc j)) → SP j
+  sp j s = (s.0 (ν₀ (suc j)), (d₀S j s, (λ w. s.1 (cons0 w), λ l. s.2 (cons0 l))))
+
+  pub sp-equiv : (j : ℕ) → IsEquiv (sp j)
+  unfolding Σ_over Σ_cong_equiv_snd Σ_cong_equiv_fst comp_iso
+  sp-equiv j = IsEquiv-htpy (λ s. E.0 s) (sp j) (λ s. refl) E.1
+    where
+      E : GS (suc (suc j)) ≃ SP j
+      E =
+          comp_equiv
+            (iso_to_equiv record {
+              fun = λ z. (z.0, (z.1, z.2));
+              inv = λ z. (z.0, z.1.0, z.1.1);
+              rinv = λ z. refl;
+              linv = λ z. refl;
+            })
+            (comp_equiv
+              (Σ_over
+                (λ uu.
+                  (ee : ((w : Tag zero (suc j)) → C.Hom uu.0 (uu.1 w))
+                    × ((l : Tag (suc zero) (suc j)) → H uu.1 l))
+                  × (((l : Tag (suc zero) (suc j))
+                        → C.comp (ee.1 l) (ee.0 (l ∘ v₀)) ≡ ee.0 (l ∘ ν₁))
+                      × Good uu.1 ee.1))
+                (iso_to_equiv (restrict-vertex (suc j) λ w. C.Ob))
+                λ u.
+                  Σ_over
+                    (λ ee.
+                      ((l : Tag (suc zero) (suc j))
+                        → C.comp (ee.1 l) (ee.0 (l ∘ v₀)) ≡ ee.0 (l ∘ ν₁))
+                      × Good (λ w. u (dz (suc j) ∘ w)) ee.1)
+                    (iso_to_equiv (restrict-tag zero (suc j) (H u)))
+                    λ e. iso_to_equiv (
+                      restrict-tag (suc zero) (suc j)
+                        λ t. C.comp (e (t ∘ e12)) (e (t ∘ e01)) ≡ e (t ∘ e02)))
+              (iso_to_equiv record {
+                fun = λ z. (z.0.0, ((z.0.1, z.1.0.1, z.1.1.1), (z.1.0.0, z.1.1.0)));
+                inv = λ z. ((z.0, z.1.0.0), ((z.1.1.0, z.1.0.1), (z.1.1.1, z.1.0.2)));
+                rinv = λ z. refl;
+                linv = λ z. refl;
+              }))
+
+  -- ── The décalage target, contracted
+
+  abbrev pub K : ℕ → Type ℓ
+  K j = (s : GS (suc j)) × ((a : C.Ob) × C.Hom a (s.0 (ν₀ j)))
+
+  unfoldable pub κ : (j : ℕ) → DecS j ≃ K j
+  unfolding vertices-equiv Σ_over comp_iso Σ_cong_equiv_fst Σ_cong_equiv_snd
+  κ j =
+      comp_equiv
+        (Σ_over (λ z. (s : GS (suc j)) × (z.0.1 ≡ s.0 (ν₀ j)))
+          (Σ_over (λ xy. C.Hom xy.0 xy.1) (vertices-equiv C.Ob) λ b. id_equiv (C.Hom (b v₀) (b ν₁)))
+          λ e. id_equiv ((s : GS (suc j)) × (e.0 ν₁ ≡ s.0 (ν₀ j))))
+        (comp_equiv
+          (iso_to_equiv record {
+            fun = λ z. (z.1.0, (z.0.0.0, (z.0.0.1, z.0.1, z.1.1)));
+            inv = λ z. (((z.1.0, z.1.1.0), z.1.1.1), (z.0, z.1.1.2));
+            rinv = λ z. refl;
+            linv = λ z. refl;
+          })
+          (Σ_cong_equiv_snd λ s. Σ_cong_equiv_snd λ a. based-fibre (C.Hom a) (s.0 (ν₀ j))))
+
+  pub κ-fun : (j : ℕ) (d : DecS j)
+      → unfold κ Σ_over Σ_cong_equiv_snd Σ_cong_equiv_fst comp_iso vertices-equiv based-fibre in
+        (κ j).0 d ≡ (d.1.0, (d.0.0 v₀, subst (C.Hom (d.0.0 v₀)) d.1.1 d.0.1))
+  unfolding κ Σ_over Σ_cong_equiv_snd Σ_cong_equiv_fst comp_iso vertices-equiv based-fibre
+  κ-fun j d = refl
+
+  abbrev pub legs : (j : ℕ) → SP j → K j
+  legs j z = (z.1.0, (z.0, cone-leg z.0 z.1.0 z.1.1))
+
+  pub legs-equiv : (j : ℕ) → IsEquiv (legs j)
+  unfolding Σ_cong_equiv_snd comp_iso
+  legs-equiv j = IsEquiv-htpy (λ z. E.0 z) (legs j) (λ z. refl) E.1
+    where
+      E : SP j ≃ K j
+      E =
+          comp_equiv
+            (iso_to_equiv record {
+              fun = λ z. (z.1.0, (z.0, z.1.1));
+              inv = λ z. (z.1.0, (z.0, z.1.1));
+              rinv = λ z. refl;
+              linv = λ z. refl;
+            })
+            (Σ_cong_equiv_snd λ s. Σ_cong_equiv_snd λ a. (cone-leg a s, cone-leg-equiv j a s))
+
+  -- ── The list induction
+
+  pub core₀ : (j : ℕ) → IsEquiv (φ j (cons0 (ν₀ j)) refl)
+  unfolding vertices-equiv Σ_over comp_iso Σ_cong_equiv_fst Σ_cong_equiv_snd κ based-fibre
+  core₀ j = cancel-left (κ j) (φ j (cons0 (ν₀ j)) refl) (
+      IsEquiv-htpy (λ s. legs j (sp j s)) (λ s. (κ j).0 (φ j (cons0 (ν₀ j)) refl s))
+        (λ s. sym (
+          κ-fun j (φ j (cons0 (ν₀ j)) refl s) ∙ λ i. (d₀S j s, (s.0 (ν₀ (suc j)),
+            subst_refl (C.Hom (s.0 (ν₀ (suc j)))) (s.1 (cons0 (ν₀ j))) i))))
+        (comp-IsEquiv (sp j) (legs j) (sp-equiv j) (legs-equiv j)))
+
+  pub core : (j : ℕ) (ε : Tag (suc zero) (suc (suc j))) (c : ε ∘ ν₁ ≡ dz (suc j) ∘ ν₀ j)
+      → cons0 (ν₀ j) ≡ ε
+      → IsEquiv (φ j ε c)
+  core j ε c q =
+      subst (λ z. IsEquiv (φ j z.0 z.1))
+        (Σ_prop_path {B = λ ε'. ε' ∘ ν₁ ≡ dz (suc j) ∘ ν₀ j} (λ ε'. tags-set _ _ _ _) q) (core₀ j)
+
+  pub ε₀₁-cons0 : (j : ℕ) → cons0 (ν₀ j) ≡ ε₀₁ j
+  ε₀₁-cons0 j = tag-path _ _ refl
+
+  -- The décalage map of good skeleta, along the edge 01, is an equivalence.
+  pub core₀₁ : (j : ℕ) → IsEquiv (φ j (ε₀₁ j) refl)
+  core₀₁ j = core j (ε₀₁ j) refl (ε₀₁-cons0 j)

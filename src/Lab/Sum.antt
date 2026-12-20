@@ -1,0 +1,210 @@
+-- sst.Lab.Sum — the labelled sum A ⊕ B,
+-- the copies ℕ·A = ℕ × |A| labelled through the second projection, and the
+-- carrier bijections whose label paths are reflexive: swap, associativity,
+-- ν : ℕ·A ⊕ ℕ·A ≡ ℕ·A (parity), π : ℕ·ℕ·A ≡ ℕ·A (pairing) and
+-- shift : A ⊕ ℕ·A ≡ ℕ·A, each a path in Lab X by lab_path. Each is one formula
+-- in A. Also ⊕ and ℕ· on components ∥ Lab X ∥₂, with ν and π there.
+-- ℕ is std's unary ℕ (sst.Lab.Nat).
+
+from sst.Lab.Nat use pair, pair-unpair, par, par-unpar, unpair, unpair-pair, unpar, unpar-par
+from sst.Lab.Paths use Lab, LabEquiv, car, car_set, lab, lab_path, mk_lab
+from std.Equiv use iso_to_equiv
+from std.HLevel use Σ_set
+from std.Logic use inl, inr, ⊎_elim, ◌⊎◌
+from std.Nat use suc, zero, ℕ, ℕ_set
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from std.SetTrunc use ∥∥₂_elim_prop, ∥∥₂_rec, ∥∥₂_rec₂, ∥∥₂_set, ∣◌∣₂, ∥◌∥₂
+from std.Sum use ⊎_set
+
+mod _ {ℓ} {X : Type ℓ} where
+  infixl 60 ◌⊕◌
+  abbrev pub ◌⊕◌ : Lab X → Lab X → Lab X
+  A ⊕ B = mk_lab (car A ⊎ car B) (⊎_set (car_set A) (car_set B)) (⊎_elim (lab A) (lab B))
+
+  abbrev pub ℕ· : Lab X → Lab X
+  ℕ· A = mk_lab (ℕ × car A) (Σ_set ℕ_set λ n. car_set A) λ p. lab A p.1
+
+  -- ── Swap
+
+  swap : {I K : Type ℓ} → I ⊎ K → K ⊎ I
+  swap (inl a) = inr a
+  swap (inr b) = inl b
+
+  swap-swap : {I K : Type ℓ} (w : I ⊎ K) → swap (swap w) ≡ w
+  unfolding swap
+  swap-swap (inl a) = refl
+  swap-swap (inr b) = refl
+
+  swap-lab : (A B : Lab X) (w : car A ⊎ car B) → lab (B ⊕ A) (swap w) ≡ lab (A ⊕ B) w
+  unfolding swap
+  swap-lab A B (inl a) = refl
+  swap-lab A B (inr b) = refl
+
+  pub ⊕-swap : (A B : Lab X) → LabEquiv (A ⊕ B) (B ⊕ A)
+  ⊕-swap A B = (iso_to_equiv record { fun = swap; inv = swap; rinv = swap-swap; linv = swap-swap },
+      swap-lab A B)
+
+  pub ⊕-comm : (A B : Lab X) → A ⊕ B ≡ B ⊕ A
+  ⊕-comm A B = lab_path (A ⊕ B) (B ⊕ A) (⊕-swap A B)
+
+  -- ── Associativity
+
+  assoc→ : {I K L : Type ℓ} → (I ⊎ K) ⊎ L → I ⊎ (K ⊎ L)
+  assoc→ (inl (inl a)) = inl a
+  assoc→ (inl (inr b)) = inr (inl b)
+  assoc→ (inr c) = inr (inr c)
+
+  assoc← : {I K L : Type ℓ} → I ⊎ (K ⊎ L) → (I ⊎ K) ⊎ L
+  assoc← (inl a) = inl (inl a)
+  assoc← (inr (inl b)) = inl (inr b)
+  assoc← (inr (inr c)) = inr c
+
+  assoc→← : {I K L : Type ℓ} (w : I ⊎ (K ⊎ L)) → assoc→ (assoc← w) ≡ w
+  unfolding assoc→ assoc←
+  assoc→← (inl a) = refl
+  assoc→← (inr (inl b)) = refl
+  assoc→← (inr (inr c)) = refl
+
+  assoc←→ : {I K L : Type ℓ} (w : (I ⊎ K) ⊎ L) → assoc← (assoc→ w) ≡ w
+  unfolding assoc→ assoc←
+  assoc←→ (inl (inl a)) = refl
+  assoc←→ (inl (inr b)) = refl
+  assoc←→ (inr c) = refl
+
+  assoc-lab : (A B C : Lab X) (w : (car A ⊎ car B) ⊎ car C)
+      → lab (A ⊕ (B ⊕ C)) (assoc→ w) ≡ lab ((A ⊕ B) ⊕ C) w
+  unfolding assoc→
+  assoc-lab A B C (inl (inl a)) = refl
+  assoc-lab A B C (inl (inr b)) = refl
+  assoc-lab A B C (inr c) = refl
+
+  pub ⊕-assoc-equiv : (A B C : Lab X) → LabEquiv ((A ⊕ B) ⊕ C) (A ⊕ (B ⊕ C))
+  ⊕-assoc-equiv A B C =
+      (iso_to_equiv record { fun = assoc→; inv = assoc←; rinv = assoc→←; linv = assoc←→ },
+        assoc-lab A B C)
+
+  pub ⊕-assoc : (A B C : Lab X) → (A ⊕ B) ⊕ C ≡ A ⊕ (B ⊕ C)
+  ⊕-assoc A B C = lab_path ((A ⊕ B) ⊕ C) (A ⊕ (B ⊕ C)) (⊕-assoc-equiv A B C)
+
+  -- ── ν, by parity: the left copies go to the even indices
+
+  ν→ : {I : Type ℓ} → (ℕ × I) ⊎ (ℕ × I) → ℕ × I
+  ν→ (inl p) = (par (inl p.0), p.1)
+  ν→ (inr p) = (par (inr p.0), p.1)
+
+  ν←' : {I : Type ℓ} → I → ℕ ⊎ ℕ → (ℕ × I) ⊎ (ℕ × I)
+  ν←' u (inl k) = inl (k, u)
+  ν←' u (inr k) = inr (k, u)
+
+  ν← : {I : Type ℓ} → ℕ × I → (ℕ × I) ⊎ (ℕ × I)
+  ν← p = ν←' p.1 (unpar p.0)
+
+  ν→←' : {I : Type ℓ} (u : I) (x : ℕ ⊎ ℕ) → ν→ (ν←' u x) ≡ (par x, u)
+  unfolding ν→ ν←'
+  ν→←' u (inl k) = refl
+  ν→←' u (inr k) = refl
+
+  ν→← : {I : Type ℓ} (p : ℕ × I) → ν→ (ν← p) ≡ p
+  unfolding ν←
+  ν→← p = ν→←' p.1 (unpar p.0) ∙ ap (λ n. (n, p.1)) (par-unpar p.0)
+
+  ν←→ : {I : Type ℓ} (w : (ℕ × I) ⊎ (ℕ × I)) → ν← (ν→ w) ≡ w
+  unfolding ν→ ν← ν←'
+  ν←→ (inl p) = ap (ν←' p.1) (unpar-par (inl p.0))
+  ν←→ (inr p) = ap (ν←' p.1) (unpar-par (inr p.0))
+
+  ν-lab : (A : Lab X) (w : car (ℕ· A ⊕ ℕ· A)) → lab (ℕ· A) (ν→ w) ≡ lab (ℕ· A ⊕ ℕ· A) w
+  unfolding ν→
+  ν-lab A (inl p) = refl
+  ν-lab A (inr p) = refl
+
+  pub ν-equiv : (A : Lab X) → LabEquiv (ℕ· A ⊕ ℕ· A) (ℕ· A)
+  ν-equiv A = (iso_to_equiv record { fun = ν→; inv = ν←; rinv = ν→←; linv = ν←→ }, ν-lab A)
+
+  pub ν : (A : Lab X) → ℕ· A ⊕ ℕ· A ≡ ℕ· A
+  ν A = lab_path (ℕ· A ⊕ ℕ· A) (ℕ· A) (ν-equiv A)
+
+  -- ── π, by pairing
+
+  π→ : {I : Type ℓ} → ℕ × (ℕ × I) → ℕ × I
+  π→ p = (pair (p.0, p.1.0), p.1.1)
+
+  π← : {I : Type ℓ} → ℕ × I → ℕ × (ℕ × I)
+  π← p = ((unpair p.0).0, ((unpair p.0).1, p.1))
+
+  pub π-equiv : (A : Lab X) → LabEquiv (ℕ· (ℕ· A)) (ℕ· A)
+  unfolding π→ π←
+  π-equiv A =
+      (iso_to_equiv record {
+        fun = π→;
+        inv = π←;
+        rinv = λ p. ap (λ n. (n, p.1)) (pair-unpair p.0);
+        linv = λ p. ap (λ q. (q.0, (q.1, p.1.1))) (unpair-pair (p.0, p.1.0));
+      },
+        λ p. refl)
+
+  pub π : (A : Lab X) → ℕ· (ℕ· A) ≡ ℕ· A
+  π A = lab_path (ℕ· (ℕ· A)) (ℕ· A) (π-equiv A)
+
+  -- ── Shift: A becomes the copy at index 0
+
+  shift→ : {I : Type ℓ} → I ⊎ (ℕ × I) → ℕ × I
+  shift→ (inl u) = (zero, u)
+  shift→ (inr p) = (suc p.0, p.1)
+
+  shift←' : {I : Type ℓ} → I → ℕ → I ⊎ (ℕ × I)
+  shift←' u zero = inl u
+  shift←' u (suc n) = inr (n, u)
+
+  shift← : {I : Type ℓ} → ℕ × I → I ⊎ (ℕ × I)
+  shift← p = shift←' p.1 p.0
+
+  shift→←' : {I : Type ℓ} (u : I) (n : ℕ) → shift→ (shift←' u n) ≡ (n, u)
+  unfolding shift→ shift←'
+  shift→←' u zero = refl
+  shift→←' u (suc n) = refl
+
+  shift←→ : {I : Type ℓ} (w : I ⊎ (ℕ × I)) → shift← (shift→ w) ≡ w
+  unfolding shift→ shift← shift←'
+  shift←→ (inl u) = refl
+  shift←→ (inr p) = refl
+
+  shift-lab : (A : Lab X) (w : car (A ⊕ ℕ· A)) → lab (ℕ· A) (shift→ w) ≡ lab (A ⊕ ℕ· A) w
+  unfolding shift→
+  shift-lab A (inl u) = refl
+  shift-lab A (inr p) = refl
+
+  pub shift-equiv : (A : Lab X) → LabEquiv (A ⊕ ℕ· A) (ℕ· A)
+  unfolding shift←
+  shift-equiv A =
+      (iso_to_equiv
+          record { fun = shift→; inv = shift←; rinv = λ p. shift→←' p.1 p.0; linv = shift←→ },
+        shift-lab A)
+
+  pub shift : (A : Lab X) → A ⊕ ℕ· A ≡ ℕ· A
+  shift A = lab_path (A ⊕ ℕ· A) (ℕ· A) (shift-equiv A)
+
+  -- ── On components
+
+  infixl 60 ◌⊕₀◌
+  pub ◌⊕₀◌ : ∥ Lab X ∥₂ → ∥ Lab X ∥₂ → ∥ Lab X ∥₂
+  s ⊕₀ t = ∥∥₂_rec₂ ∥∥₂_set (λ A B. ∣ A ⊕ B ∣₂) s t
+
+  pub ℕ·₀ : ∥ Lab X ∥₂ → ∥ Lab X ∥₂
+  ℕ·₀ t = ∥∥₂_rec ∥∥₂_set (λ A. ∣ ℕ· A ∣₂) t
+
+  pub ⊕₀-β : (A B : Lab X) → ∣ A ∣₂ ⊕₀ ∣ B ∣₂ ≡ ∣ A ⊕ B ∣₂
+  unfolding ◌⊕₀◌ ∥∥₂_rec₂ ∥∥₂_rec
+  ⊕₀-β A B = refl
+
+  pub ℕ·₀-β : (A : Lab X) → ℕ·₀ ∣ A ∣₂ ≡ ∣ ℕ· A ∣₂
+  unfolding ℕ·₀ ∥∥₂_rec
+  ℕ·₀-β A = refl
+
+  pub ν₀ : (t : ∥ Lab X ∥₂) → ℕ·₀ t ⊕₀ ℕ·₀ t ≡ ℕ·₀ t
+  unfolding ◌⊕₀◌ ℕ·₀ ∥∥₂_rec₂ ∥∥₂_rec
+  ν₀ = ∥∥₂_elim_prop (λ t. ℕ·₀ t ⊕₀ ℕ·₀ t ≡ ℕ·₀ t) (λ t. ∥∥₂_set _ _) λ A. ap ∣◌∣₂ (ν A)
+
+  pub π₀ : (t : ∥ Lab X ∥₂) → ℕ·₀ (ℕ·₀ t) ≡ ℕ·₀ t
+  unfolding ℕ·₀ ∥∥₂_rec
+  π₀ = ∥∥₂_elim_prop (λ t. ℕ·₀ (ℕ·₀ t) ≡ ℕ·₀ t) (λ t. ∥∥₂_set _ _) λ A. ap ∣◌∣₂ (π A)

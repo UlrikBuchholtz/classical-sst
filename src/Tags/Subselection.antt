@@ -1,0 +1,63 @@
+-- sst.Tags.Subselection — composition with a tag is injective, tags are
+-- separated by their vertices, and vertex lists restrict along tags.
+
+from sst.Base.Finite use Injective, ◌↪◌
+from sst.Tags.Columns use Tag, ◌∘◌
+from sst.Tags.Fin use Fin, Increasing, Ix, first, next, ◌≺◌
+from sst.Tags.Finite use by-read, read, read-compose, read-write, strict, write
+from std.Bool use false, false≢true, true
+from std.Nat use zero, ℕ
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+irreflexive : {n : ℕ} (x : Fin n) → (x ≺ x) ≡ false
+irreflexive first = refl
+irreflexive (next x) = irreflexive x
+
+compare : {n : ℕ} (x y : Fin n)
+    → ((x ≺ y) ≡ true → false ≡ true)
+    → ((y ≺ x) ≡ true → false ≡ true)
+    → x ≡ y
+compare first first l r = refl
+compare first (next y) l r = absurd (false≢true (l refl))
+compare (next x) first l r = absurd (false≢true (r refl))
+compare (next x) (next y) l r = ap next (compare x y l r)
+
+pub increasing-inj : {m n : ℕ} (f : Fin m → Fin n) → Increasing f → Injective f
+increasing-inj f h x y e =
+    compare x y (λ p. sym (ap (λ z. z ≺ f y) e ∙ irreflexive (f y)) ∙ h x y p)
+      λ q. sym (ap (λ z. f y ≺ z) e ∙ irreflexive (f y)) ∙ h y x q
+
+pub cancel : {p d m : ℕ} (s : Tag d m) → Injective λ (l : Tag p d). s ∘ l
+cancel s l k e = by-read l k λ i.
+    increasing-inj (read s) (strict s) _ _
+      (sym (read-compose s l i) ∙ ap (λ t. read t i) e ∙ read-compose s k i)
+
+-- Restriction on the actual columns, including the proof field.
+pub select {ℓ} : {d m : ℕ} {N : Type ℓ} → Tag d m → (Tag zero m ↪ N) → Tag zero d ↪ N
+select s a = (λ t. a.0 (s ∘ t), λ l k e. cancel s l k (a.1 _ _ e))
+
+constant : {d : ℕ} (j : Ix d) → Increasing λ (_ : Ix zero). j
+constant j first first e = absurd (false≢true e)
+constant j first (next i) e = elim i [ ]
+constant j (next i) i' e = elim i [ ]
+
+pub vertex : {d : ℕ} → Ix d → Tag zero d
+vertex j = write (λ _. j) (constant j)
+
+entry : {d m : ℕ} (s : Tag d m) (j : Ix d) → read (s ∘ vertex j) first ≡ read s j
+unfolding vertex
+entry s j =
+    read-compose s (vertex j) first ∙ ap (read s) λ k. read-write (λ _. j) (constant j) k first
+
+pub by-vertices : {d m : ℕ} (s r : Tag d m) → ((t : Tag zero d) → s ∘ t ≡ r ∘ t) → s ≡ r
+by-vertices s r e =
+    by-read s r λ j. sym (entry s j) ∙ ap (λ t. read t first) (e (vertex j)) ∙ entry r j
+
+-- Reusable after adjoining new labels: it suffices to keep the previous
+-- vertex list and how its entries restrict.
+pub separate {ℓ ℓ'} :
+    {d m : ℕ} {A : Type ℓ} {N : Type ℓ'} (a : Tag zero m ↪ N) (v : A → Tag zero d ↪ N)
+    (f : Tag d m → A)
+    → ((s : Tag d m) (t : Tag zero d) → (v (f s)).0 t ≡ a.0 (s ∘ t))
+    → Injective f
+separate a v f h s r e = by-vertices s r λ t. a.1 _ _ (sym (h s t) ∙ ap (λ b. (v b).0 t) e ∙ h r t)

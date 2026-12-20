@@ -1,0 +1,53 @@
+-- sst.Choice.Operation — the supply
+-- Θ_X = Σ (s : Sat_X), S(D s), with names N (s, t) = |L t| labelled by L t,
+-- its acyclic placement types, and the operation built from it.
+-- Hypotheses, as module parameters: ACtype {ℓ,ℓ} and both patterns of the
+-- finite-join criterion at level ℓ + 1. No axiom is imported here.
+
+from sst.Base.Acyclic use acyclic-equiv, Σ_acyclic
+from sst.Base.Criterion use FiniteJoinCriterion-i, FiniteJoinCriterion-ii
+from sst.BlockSupply.Acyclic use S-acyclic
+from sst.BlockSupply.Placement use placement
+from sst.BlockSupply.Telescope use L, S
+from sst.Choice.Saturation use D, D-discrete, D-surj, Sat, Sat-acyclic
+from sst.Hyp use ACtype
+from sst.Lab.Paths use Mark, car, car_set, lab
+from sst.Placement.Supply use Acyclic, Operation, Placed, Supply, from_acyclic
+from std.Equiv use inv_equiv, iso_to_equiv, ◌≃◌
+from std.Path use refl
+
+mod _ {ℓ} (h : ACtype {ℓ, ℓ}) (crit-i : FiniteJoinCriterion-i {ℓ + 1})
+    (crit-ii : FiniteJoinCriterion-ii {ℓ + 1}) where
+  mod _ (X : Type ℓ) where
+    -- The supply: parameters (s, t), names the carrier of L (D s) t.
+    pub sat_supply : Supply X
+    sat_supply = record {
+      Θ = (s : Sat h X) × S (D h X s);
+      N = λ θ. car (L (D h X θ.0) θ.1);
+      sets = λ θ. car_set (L (D h X θ.0) θ.1);
+      h = λ θ. lab (L (D h X θ.0) θ.1);
+    }
+
+    -- Placed is Mark after reassociation: Mark_y(A) is exactly an injection
+    -- J ↪ |A| together with pins ℓ_A (a j) ≡ y j, so the components match.
+    pub placed-equiv : (I : Type 0) (y : I → X)
+        → Placed sat_supply I y ≃ ((s : Sat h X) × ((t : S (D h X s)) × Mark y (L (D h X s) t)))
+    unfolding sat_supply
+    placed-equiv I y = iso_to_equiv record {
+      fun = λ p. (p.0.0, (p.0.1, (p.1, p.2)));
+      inv = λ q. ((q.0, q.1.0), q.1.1.0, q.1.1.1);
+      rinv = λ q. refl;
+      linv = λ p. refl;
+    }
+
+    -- Acyclic by the Σ rule: Sat_X is acyclic, as is each fibre, since
+    -- Σ t, Mark_y(L t) ≃ S(D s) and S(D s) is acyclic.
+    pub sat_supply-acyclic : Acyclic sat_supply
+    sat_supply-acyclic I fI y = acyclic-equiv (inv_equiv (placed-equiv I y)) (
+        Σ_acyclic (Sat-acyclic h X crit-ii) λ s.
+          acyclic-equiv (inv_equiv (placement (D h X s) fI y (D-discrete h X s) (D-surj h X s)))
+            (S-acyclic (D h X s) crit-i))
+
+  -- The supply operation.
+  pub supply_operation : Operation {ℓ}
+  supply_operation = from_acyclic λ X. (sat_supply X, sat_supply-acyclic X)

@@ -1,0 +1,242 @@
+-- sst.Cat.Groupoids — characterization of groupoidal semi-Segal types.
+-- Both endpoint maps matter. The forward direction propagates the
+-- source equivalence to every height by décalage. The converse uses
+-- only the two endpoints and inner Segal₂ in addition to semi-Segal.
+
+from sst.Base.ColimitFacts use IsEquiv-htpy
+from sst.Cat.Level2 use
+    InnerSegal₂, IsComplete as Complete, IsNeutral, equiv-contr, equiv-contr⁻, postcomp-e,
+    postcomp-equiv→left-neutral, precomp-e, precomp-equiv→right-neutral, s₀₀
+from sst.Cat.Nerve use N, N1, NN, e₁, nerve, terminal, terminal-tops
+from sst.Cat.NerveCore use Precat, proj-equiv, vertices-equiv
+from sst.Cat.Segal use
+    A₀, A₁, A₂, Dec, Edge, G0, HConst, IsGpd, IsSemiSegal, Tr₂, X₂, as-Tr₂, based-fibre,
+    comp-IsEquiv, edge-equiv, edge₀₁, gpd→tgt-equiv, neutral-forget, seg, semi-segal→inner, tgt,
+    tgt-fibre, tgtE, vrowD, vtx₀, v₀ᵍ, ε₀₁, ν₀, ν₁
+from sst.Cat.Simplices use D₁, Fn, L, SST, Top, lawc, skel, skel₁, strict-SST, up, 𝔾c
+from sst.Comparison.Equivs use Σ_over
+from sst.Comparison.Faces use vertices₁
+from sst.Placement.Iteration use run
+from sst.Placement.Step use advance, assembled
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use start, start_of
+from sst.Tags.Columns use ◌∘◌
+from sst.Tags.Tuples use ordering
+from std.Bool use Bool, Bool-set, false, true, true≢false
+from std.Equiv use
+    Cosingl-contr, Fiber, IsContr, IsEquiv, comp_equiv, comp_iso, contr→contr_path, contr→prop,
+    fiberwise_IsEquiv, id_equiv, iso_to_equiv, Σ_cong_equiv_fst, Σ_cong_equiv_snd, Σ_contr, ◌≃◌
+from std.HLevel use prop→set
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, path_j, refl, subst, sym, sym_refl, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} (Z : Tr₂ {ℓ}) where
+  abbrev pub srcE : Edge Z → A₀ Z
+  srcE u = u.0 (ν₀ zero)
+
+  abbrev In : A₀ Z → Type ℓ
+  In y = (x : A₀ Z) × A₁ Z x y
+
+  abbrev Out : A₀ Z → Type ℓ
+  Out x = (y : A₀ Z) × A₁ Z x y
+
+  src-fib : (x : A₀ Z) → Fiber srcE x ≃ Out x
+  unfolding edge-equiv Σ_over Σ_cong_equiv_fst Σ_cong_equiv_snd comp_iso vertices₁ ordering
+  src-fib x = comp_equiv (Σ_over (λ u. u.0.0 ≡ x) (edge-equiv Z) λ u. id_equiv (srcE u ≡ x)) (
+      comp_equiv
+        (iso_to_equiv record {
+          fun = λ u. (u.0.0.0, (u.0.0.1, u.0.1), u.1);
+          inv = λ w. (((w.0, w.1.0), w.1.1), w.2);
+          rinv = λ w. refl;
+          linv = λ u. refl;
+        })
+        (based-fibre Out x))
+
+  -- In the incoming total at y compare an arbitrary edge to the self-edge.
+  -- Projecting to its source gives source ~ target.
+  pub forward : Complete (A₀ Z) (A₁ Z) (A₂ Z) → IsEquiv (tgtE Z) → IsEquiv srcE
+  unfolding edge-equiv Σ_over Σ_cong_equiv_fst Σ_cong_equiv_snd comp_iso vertices₁ ordering
+  forward cp t =
+      IsEquiv-htpy (tgtE Z) srcE
+        (λ u. sym (
+          ap (λ w. w.0)
+            (contr→prop (equiv-contr (tgt-fibre Z (tgtE Z u)) (t (tgtE Z u)))
+              (((edge-equiv Z).0 u).0.0, ((edge-equiv Z).0 u).1)
+              (tgtE Z u, s₀₀ (A₀ Z) (A₁ Z) (A₂ Z) cp (tgtE Z u)))))
+        t
+
+  -- The two contractible totals make pre- and postcomposition fibrewise
+  -- equivalences. Apply CK 5.2, then forget the proofs of neutrality.
+  pub reverse :
+      InnerSegal₂ (A₀ Z) (A₁ Z) (A₂ Z)
+      → IsEquiv srcE
+      → IsEquiv (tgtE Z)
+      → Complete (A₀ Z) (A₁ Z) (A₂ Z)
+        × ((x y : A₀ Z) (r : A₁ Z x y) → IsNeutral (A₀ Z) (A₁ Z) (A₂ Z) r)
+  reverse s p q = (λ y. equiv-contr⁻ (neutral-forget Z neut y) (inc y), neut)
+    where
+      inc : (y : A₀ Z) → IsContr (In y)
+      inc y = equiv-contr (tgt-fibre Z y) (q y)
+
+      out : (x : A₀ Z) → IsContr (Out x)
+      out x = equiv-contr (src-fib x) (p x)
+
+      neut : (x y : A₀ Z) (r : A₁ Z x y) → IsNeutral (A₀ Z) (A₁ Z) (A₂ Z) r
+      neut x y r =
+          (precomp-equiv→right-neutral (A₀ Z) (A₁ Z) (A₂ Z) s r
+              (fiberwise_IsEquiv (precomp-e (A₀ Z) (A₁ Z) (A₂ Z) s r) (out y) (out x)),
+            postcomp-equiv→left-neutral (A₀ Z) (A₁ Z) (A₂ Z) s r
+              (fiberwise_IsEquiv (postcomp-e (A₀ Z) (A₁ Z) (A₂ Z) s r) (inc x) (inc y)))
+
+sym_sym {ℓ} : {A : Type ℓ} {x y : A} (p : x ≡ y) → sym (sym p) ≡ p
+sym_sym p = path_j (λ y q. sym (sym q) ≡ q) (ap sym sym_refl ∙ sym_refl) p
+
+flip-fibre {ℓ κ} :
+    {A : Type ℓ} {B : Type κ} (g : A → B) → IsEquiv g → (b : B) → IsContr ((x : A) × (b ≡ g x))
+flip-fibre g h b =
+    equiv-contr
+      (iso_to_equiv record {
+        fun = λ w. (w.0, sym w.1);
+        inv = λ w. (w.0, sym w.1);
+        rinv = λ w i. (w.0, sym_sym w.1 i);
+        linv = λ w i. (w.0, sym_sym w.1 i);
+      })
+      (h b)
+
+contr-map {ℓ κ} : {A : Type ℓ} {B : Type κ} (f : A → B) → IsContr A → IsContr B → IsEquiv f
+contr-map f a b y = Σ_contr a λ x. contr→contr_path b (f x) y
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  abbrev F : ℕ → Type (ℓ + 1)
+  F = Fn op (𝔾c op) (lawc op)
+
+  abbrev T : (n : ℕ) → F n → Type ℓ
+  T = Top op (𝔾c op) (lawc op)
+
+  abbrev Y : (k : ℕ) → F (suc k) → F 1
+  Y = D₁ op (𝔾c op) (lawc op)
+
+  abbrev V : (k : ℕ) → unfold run in (X : F (suc k)) → T (suc k) X → (Y k X).0
+  unfolding run
+  V = vtx₀ op
+
+  abbrev S : Type (ℓ + 1)
+  S = SST op (𝔾c op) (lawc op)
+
+  pub head : (k m : ℕ)
+      → unfold run start start_of advance assembled D₁ in
+        (X : F (suc (suc k))) (u : L op (𝔾c op) (lawc op) (suc k) X.0 m)
+        → (skel op (𝔾c op) (lawc op) k X.0 m u).0 (ε₀₁ (up op (𝔾c op) (lawc op) m k) ∘ ν₀ zero)
+          ≡ vrowD op (suc k) X m u (v₀ᵍ op (suc k) m)
+  unfolding run start start_of advance assembled D₁ skel up vrowD v₀ᵍ
+  head zero m X u = refl
+  head (suc k) m X u = head k (suc m) X.0 u.0
+
+  pub edge-link : (X : S) (j : ℕ) → unfold run in Y j (X.0 (suc j)) ≡ X.0 1
+  unfolding run D₁
+  edge-link X zero = refl
+  edge-link X (suc j) = ap (Y j) (X.1 (suc j)) ∙ edge-link X j
+
+  -- The first projection of Dec has contractible fibres by induction.
+  -- Use the links twice: for the tail and for its edge truncation.
+  pub propagate :
+      (X : S) → IsSemiSegal op X → unfold run in IsEquiv (vtx₀ op zero (X.0 1)) → HConst op X
+  unfolding HConst run D₁ IsSemiSegal seg
+  propagate X s p zero = p
+  propagate X s p (suc k) =
+      let W = X.0 (suc (suc k)) in
+      IsEquiv-htpy (λ u. V zero (Y k W.0) (edge₀₁ op k W u)) (V (suc k) W)
+        (λ u.
+          unfold Top edge₀₁ vtx₀ start start_of vrowD v₀ᵍ skel₁ advance assembled in
+          head k zero W u.0)
+        (comp-IsEquiv (edge₀₁ op k W) (V zero (Y k W.0))
+          (comp-IsEquiv (seg op k W) (λ d. d.0) (s k)
+            (proj-equiv λ e.
+              flip-fibre (V k W.0)
+                (subst (λ B. IsEquiv (V k B)) (sym (X.1 (suc k))) (propagate X s p k))
+                (tgt op (Y k W.0) e)))
+          (subst (λ B. IsEquiv (V zero B)) (sym (edge-link X (suc k))) p))
+
+  pub from-gpd : (X : S) → IsGpd op X → HConst op X
+  unfolding run X₂ as-Tr₂ Top D₁ vtx₀ vrowD v₀ᵍ start start_of
+  from-gpd X g =
+      propagate X g.0
+        (subst (λ B. IsEquiv (V zero B)) (X.1 1) (forward (X₂ op X) g.1.0 (gpd→tgt-equiv op X g)))
+
+  pub to-gpd : (X : S) → HConst op X → IsSemiSegal op X → IsEquiv (tgtE (X₂ op X)) → IsGpd op X
+  unfolding run X₂ as-Tr₂ Top D₁ vtx₀ vrowD v₀ᵍ start start_of HConst
+  to-gpd X h s t = (s,
+      reverse (X₂ op X) (semi-segal→inner op X s)
+        (subst (λ B. IsEquiv (V zero B)) (sym (X.1 1)) (h zero)) t)
+
+  pub characterization : G0 op
+  characterization X = (λ g. (g.0, from-gpd X g, gpd→tgt-equiv op X g), λ w. to-gpd X w.1 w.0 w.2)
+
+  -- Contractibility of all totals suffices. Transport the contraction
+  -- of Top 1 along the same link as in propagate, including the vertex
+  -- type used in the gluing path of Dec.
+  pub contr-tops→gpd : (X : S) → unfold run in ((n : ℕ) → IsContr (T n (X.0 n))) → IsGpd op X
+  unfolding run Top X₂ as-Tr₂ D₁ start start_of IsSemiSegal
+  contr-tops→gpd X c =
+      to-gpd X (propagate X semi (contr-map (V zero (X.0 1)) (c 1) (vertices zero))) semi
+        (contr-map (tgtE (X₂ op X)) (edges 1) (vertices 1))
+    where
+      edges : (k : ℕ) → IsContr (T 1 (Y k (X.0 (suc k))))
+      edges k = subst (λ B. IsContr (T 1 B)) (sym (edge-link X k)) (c 1)
+
+      vertices : (k : ℕ) → IsContr (Y k (X.0 (suc k))).0
+      vertices k =
+          subst (λ B. IsContr B.0) (sym (edge-link X k)) (subst IsContr (sym (X.1 zero)) (c zero))
+
+      dec : (k : ℕ) → IsContr (Dec op k (X.0 (suc (suc k))))
+      dec k =
+          let B = (X.0 (suc (suc k))).0 in
+          Σ_contr (edges (suc k)) λ e.
+            Σ_contr (subst (λ A. IsContr (T (suc k) A)) (sym (X.1 (suc k))) (c (suc k)))
+              λ τ. contr→contr_path (vertices (suc k)) (tgt op (Y k B) e) (V k B τ)
+
+      semi : IsSemiSegal op X
+      semi k = contr-map (seg op k (X.0 (suc (suc k)))) (c (suc (suc k))) (dec k)
+
+  pub terminal-gpd : IsGpd op (strict-SST op (𝔾c op) (lawc op) (terminal op (𝔾c op) (lawc op)))
+  unfolding run strict-SST
+  terminal-gpd =
+      contr-tops→gpd (strict-SST op (𝔾c op) (lawc op) (terminal op (𝔾c op) (lawc op)))
+        (terminal-tops op (𝔾c op) (lawc op))
+
+  -- The weaker statement omitting the target condition is refuted by `counter`.
+  abbrev pub OldG0 : Type (ℓ + 1)
+  OldG0 = (X : S) → (IsGpd op X → HConst op X) × ((HConst op X × IsSemiSegal op X) → IsGpd op X)
+
+-- Every object has one outgoing edge, always to false. The nerve and `propagate`
+-- give all heights. Completeness would supply an edge into true.
+abbrev C : Precat {0}
+C = record {
+  Ob = Bool;
+  Hom = λ x y. y ≡ false;
+  hom-set = λ x y. prop→set (Bool-set y false);
+  comp = λ g f. g;
+  assoc = λ h g f. refl;
+}
+
+mod _ (op : Operation {0}) where
+  source : unfold run in IsEquiv (V op zero ((nerve op C).0 1))
+  unfolding run nerve N Top D₁ vtx₀ vrowD v₀ᵍ start start_of vertices-equiv Σ_over Σ_cong_equiv_fst
+      Σ_cong_equiv_snd comp_iso
+  source =
+      comp-IsEquiv (λ u. (u.0 (ν₀ zero), (u.0 ν₁, u.1))) (λ w. w.0)
+        (comp-IsEquiv (λ u. ((u.0 (ν₀ zero), u.0 ν₁), u.1)) (λ w. (w.0.0, (w.0.1, w.1)))
+          (Σ_cong_equiv_fst (λ p. p.1 ≡ false) (vertices-equiv Bool)).1
+          (iso_to_equiv record {
+            fun = λ w. (w.0.0, (w.0.1, w.1));
+            inv = λ v. ((v.0, v.1.0), v.1.1);
+            rinv = λ v. refl;
+            linv = λ w. refl;
+          }).1)
+        (proj-equiv λ _. Cosingl-contr false)
+
+  pub counter : OldG0 op → ⊥
+  unfolding run X₂ as-Tr₂ nerve N NN start start_of
+  counter g =
+      let bad = (g (nerve op C)).1 (propagate op (nerve op C) (N1 op C) source, N1 op C) in
+      true≢false ((e₁ op C (bad.1.0 true).0.0 true).0 (bad.1.0 true).0.1)

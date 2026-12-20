@@ -1,0 +1,27 @@
+-- sst: a formalization in AnTT of semi-simplicial types with arbitrary
+-- type-valued fillers, under choice for small sets and small set covers.
+
+-- General lemmas, free of axioms.
+pub mod Base
+-- Labelled sets: paths, marks, sums and copies. Axiom-free.
+pub mod Lab
+-- The classical hypotheses, as statements, and the relations between them.
+pub mod Hyp
+-- The parts that use the classical hypotheses, taken as arguments.
+pub mod Choice
+-- The interface between supplies of names and the recursion.
+pub mod Placement
+-- The target, Boundary, as a specification.
+pub mod Target
+-- Classical axioms: set choice is built in; the cover principle is declared here.
+pub mod Classical
+-- Whole column tags and their combinatorics (axiom-free).
+pub mod Tags
+-- The block telescope and the block placement theorem.
+pub mod BlockSupply
+-- The comparisons of the run with the Boundary types through height 3.
+pub mod Comparison
+-- Higher categories from the program (axiom-free).
+pub mod Cat
+-- The classical instantiation: the only module that imports sst.Classical.
+pub mod Main

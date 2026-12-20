@@ -1,0 +1,150 @@
+-- sst.Cat.DisplayPairs — the local step of the display horn induction.
+-- At fixed base cells, a display horn and the full elements both map
+-- equivalently to the first vertex. The fibre of forgetting the two
+-- missing displays is therefore contractible.
+
+from sst.Base.ColimitFacts use IsEquiv-htpy
+from sst.Cat.DisplayRows use W, drop, drop-base, drop-display
+from sst.Cat.DisplaySlots use A, D, E, G, J, K, L, N, S, Value, coordinates, vertical
+from sst.Cat.FreshFacet use Functional, first-read
+from sst.Cat.FreshSlots use Y, separate, v
+from sst.Cat.Level2 use equiv-contr, equiv-contr⁻
+from sst.Cat.Segal use cancel-left
+from sst.Cat.Universe use Cc, Lb, Odd, fiber-fst, law, up', 𝒰fam, 𝔾
+from sst.Cat.UniverseProps use lift-equiv
+from sst.Comparison.Equivs use subst_equiv, Π_equiv, Σ_over
+from sst.Placement.Iteration use M, run
+from sst.Placement.Step use advance, assembled
+from sst.Placement.Supply use Operation
+from std.Equiv use
+    IsContr, IsEquiv, Iso, comp_equiv, comp_iso, equiv_to_iso, inv_equiv, iso_to_equiv, Π_contr,
+    Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.Logic use Lift, inl, inr, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} {X A H : Type (ℓ + 1)} (d : X → A) (u : Functional {ℓ, ℓ + 1, ℓ + 1} d)
+    (P : H → Type (ℓ + 1)) (split : X ≃ ((h : H) × P h)) where
+  abbrev pub Pair : H → Type (ℓ + 1)
+  Pair h = (y : P h) × Lift {ℓ, ℓ + 1} (u.0 ((equiv_to_iso split).inv (h, y)))
+
+  assemble : ((h : H) × Pair h) ≃ ((x : X) × u.0 x)
+  assemble =
+      comp_equiv
+        (iso_to_equiv record {
+          fun = λ z. ((z.0, z.1.0), z.1.1);
+          inv = λ z. (z.0.0, (z.0.1, z.1));
+          rinv = λ _. refl;
+          linv = λ _. refl;
+        })
+        (Σ_over u.0 (inv_equiv split) λ z. lift-equiv (u.0 ((equiv_to_iso split).inv z)))
+
+  pub pair-contr : (read : H → A)
+      → IsEquiv read
+      → ((x : X) → d x ≡ read (split.0 x).0)
+      → (h : H) → IsContr (Pair h)
+  unfolding assemble comp_iso Σ_over Σ_cong_equiv_fst Σ_cong_equiv_snd
+  pair-contr read e eq h = equiv-contr (fiber-fst Pair h) (
+      cancel-left (read, e) (λ z. z.0)
+        (IsEquiv-htpy (λ z. d (assemble.0 z).0) (λ z. read z.0)
+          (λ z. eq (assemble.0 z).0 ∙ ap (λ t. read t.0) ((equiv_to_iso split).rinv (z.0, z.1.0)))
+          (comp_equiv assemble (λ z. d z.0, u.1)).1)
+        h)
+
+-- Simultaneous extension. The boundary of each new upper slot sees
+-- exactly one lower slot. Each can have its own transport equivalence.
+pub extend {ℓ} :
+    {I : Type 0} (P Q : I → Type ℓ) (e : (i : I) → P i ≃ Q i) (R : (i : I) → Q i → Type ℓ)
+    (T : ((i : I) → P i) → I → Type ℓ)
+    → ((i : I) → IsContr ((y : Q i) × R i y))
+    → ((f : (i : I) → P i) (i : I) → T f i ≃ R i ((e i).0 (f i)))
+    → IsContr ((f : (i : I) → P i) × ((i : I) → T f i))
+extend P Q e R T c slots =
+    equiv-contr⁻
+      (comp_equiv (Σ_cong_equiv_snd λ f. Π_equiv (slots f)) (
+        iso_to_equiv record {
+          fun = λ z i. (z.0 i, z.1 i);
+          inv = λ g. (λ i. (g i).0, λ i. (g i).1);
+          rinv = λ _. refl;
+          linv = λ _. refl;
+        }))
+      (Π_contr λ i. equiv-contr⁻ (Σ_cong_equiv_fst (R i) (e i)) (c i))
+
+-- Apply the local step to an arbitrary displayed boundary. The omitted
+-- facet may also be opposite vertex 0: read is taken on the old row.
+mod _ {ℓ} (op : Operation {ℓ + 1}) (n : ℕ) (p : Odd (up' op zero (suc n))) (X : (A op n p).H)
+    (q : Odd (up' op zero (suc (suc (suc n))))) where
+  abbrev m : ℕ
+  m = suc (suc n)
+
+  abbrev V : (G op n p).T 2 3
+  V = v op n p X q
+
+  abbrev Z : (run op (𝔾 op) (law op) (suc m)).H
+  Z = Y op n p X q
+
+  abbrev Index : Type 0
+  Index = (J op n p X).T 0 2
+
+  mod _ (bij : IsEquiv ((G op n p).comp {k = 0} V)) (empty : (J op n p X).T 0 1 → ⊥)
+      (j : Index → (G op n p).T 0 2)
+      (h : (l : Index) → (G op n p).comp l (vertical op n p) ≡ (G op n p).comp V (j l))
+      (b : M op (𝔾 op) (law op) (suc m) Z) (I : Type 0) (s : Iso (Unit {0} ⊎ I) Index) where
+    abbrev pub Old : Type (ℓ + 1)
+    unfolding run advance assembled
+    Old = W (G op n p) (S op n p X) V b.0.0
+
+    abbrev pub Slot : Old → Index → Type (ℓ + 1)
+    unfolding run advance assembled
+    Slot z l = Value op n p X V l (j l) (h l) b.0 z
+
+    abbrev pub Horn : Type (ℓ + 1)
+    Horn = (z : Old) × ((i : I) → Slot z (s.fun (inr i)))
+
+    abbrev pub omitted : Horn → Type (ℓ + 1)
+    omitted y = Slot y.0 (s.fun (inl tt))
+
+    abbrev Full : Type (ℓ + 1)
+    Full = Lb op (suc m) q Z b
+
+    unfoldable pub split : Full ≃ ((y : Horn) × omitted y)
+    unfolding run advance assembled
+    split = comp_equiv (coordinates op n p X V bij empty j h b) (
+        comp_equiv (Σ_cong_equiv_snd λ z. separate s (Slot z)) (
+          iso_to_equiv record {
+            fun = λ z. ((z.0, z.1.0), z.1.1);
+            inv = λ z. (z.0.0, (z.0.1, z.1));
+            rinv = λ _. refl;
+            linv = λ _. refl;
+          }))
+
+    abbrev pub previous : Full → Old
+    unfolding run advance assembled
+    previous z =
+        drop (G op n p) (L op n p) (S op n p X) (E op n p X) op V
+          (drop (J op n p X) (K op n p X) (N op n p X) (D op n p X) op V z)
+
+    pub local-pair : (u : 𝒰fam op m q Z b) (read : Old → Cc op m q Z b)
+        → IsEquiv (λ (y : Horn). read y.0)
+        → ((z : Full) → first-read op m q Z b z ≡ read (previous z))
+        → (y : Horn) → IsContr (Pair (first-read op m q Z b) u omitted split y)
+    unfolding run advance assembled split coordinates comp_iso Σ_over Σ_cong_equiv_fst
+        Σ_cong_equiv_snd drop-base drop-display
+    local-pair u read e eq = pair-contr (first-read op m q Z b) u omitted split (λ y. read y.0) e eq
+
+    -- Check an actual restriction by its forward coordinates. This form
+    -- avoids computing the inverse of the boundary equivalence, and
+    -- allows the lower display to have been transported into this face.
+    pub restricted-pair : (u : 𝒰fam op m q Z b) (read : Old → Cc op m q Z b)
+        → IsEquiv (λ (y : Horn). read y.0)
+        → ((z : Full) → first-read op m q Z b z ≡ read (previous z))
+        → (y : Horn) (P : Type (ℓ + 1)) (e : P ≃ omitted y) (r : P → Full)
+        → ((a : P) → split.0 (r a) ≡ (y, e.0 a))
+        → IsContr ((a : P) × Lift {ℓ, ℓ + 1} (u.0 (r a)))
+    restricted-pair u read er eq y P e r sq =
+        equiv-contr⁻
+          (Σ_over (λ t. Lift {ℓ, ℓ + 1} (u.0 ((equiv_to_iso split).inv (y, t)))) e
+            λ a.
+              subst_equiv (λ z. Lift {ℓ, ℓ + 1} (u.0 z))
+                (sym ((equiv_to_iso split).linv (r a)) ∙ ap (equiv_to_iso split).inv (sq a)))
+          (local-pair u read er eq y)

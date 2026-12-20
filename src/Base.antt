@@ -1,0 +1,50 @@
+-- sst.Base — axiom-free lemmas using the standard propositional and
+-- set truncations.
+
+-- Truncations: effectiveness of the set truncation.
+pub mod Truncation
+-- 0-connected types, and the components of a type.
+pub mod Connected
+-- Finite types and injections.
+pub mod Finite
+-- Induction over finite types: finite choice, bounds, decidable fibres.
+pub mod FiniteInduction
+-- Sequential colimits and their universal property.
+pub mod Sequential
+-- Suspensions, acyclic types and the diagonal criterion.
+pub mod Acyclic
+-- Contractible colimits from constant composites over blocks.
+pub mod Blocks
+-- Paths over ua in a type of functions.
+pub mod UaPaths
+-- Transport back and forth along an equivalence.
+pub mod EquivTransport
+-- Equivalences from universal properties.
+pub mod Precompose
+-- The flattening lemma for sequential colimits.
+pub mod Flattening
+-- Homotopic transitions, flattening for any family, propositional sequences.
+pub mod ColimitFamilies
+-- The finite-join criterion, stated as a type.
+pub mod Criterion
+-- The absorbing telescope, from the criterion.
+pub mod Absorbing
+-- Maps of sequential colimits, suspension and colimits, orbit comparison.
+pub mod ColimitFacts
+-- Suspension commutes with sequential colimits.
+pub mod SuspColim
+-- Zigzags of sequences, and sequences of equivalences.
+pub mod Interchange
+-- The orbit comparison, from an interchange statement.
+pub mod Orbit
+-- Joins, iterated joins and the approximations J_r.
+pub mod Joins
+-- Curried reduced maps; δ_r is null on J_r.
+pub mod FiniteJoinsNull
+-- Composites factor through the iterated diagonal; null diagonals contract
+-- the colimit.
+pub mod FiniteJoinsDec
+-- The loop product and the two patterns: transitions factor through δ₁.
+pub mod FiniteJoinsLoops
+-- The finite-join criterion, both patterns, from the orbit interchange.
+pub mod FiniteJoins

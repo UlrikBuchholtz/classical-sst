@@ -1,0 +1,233 @@
+-- sst.Tags.Enumeration — explicit enumerations, an isomorphism from some
+-- `Fin n`, and their closure under sums, Σ over `Fin n`, functions
+-- and filtering by decidable propositions.
+-- `sst.Base.Finite.Finite` is the truncated notion.
+
+from sst.Base.Finite use Finite
+from sst.Tags.Fin use Fin, Fin-iso, Increasing, fins, first, inc-prop, next, ◌≺◌
+from std.Bool use Bool, false, false≢true, true
+from std.Equiv use Iso, comp_iso, inv_iso, iso_to_equiv
+from std.HLevel use Σ_prop_path
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Enumeration {ℓ} : Type ℓ → Type ℓ
+Enumeration A = (n : ℕ) × Iso (Fin n) A
+
+pub along {ℓ ℓ'} : {A : Type ℓ} {B : Type ℓ'} → Enumeration A → Iso A B → Enumeration B
+along e d = (e.0, comp_iso e.1 d)
+
+-- Enumeration of the left summand runs before the right summand.
+initial {ℓ} : {B : Type ℓ} (k : ℕ) → (Fin k ⊎ B) → Fin (suc k) ⊎ B
+initial k (inl i) = inl (next i)
+initial k (inr y) = inr y
+
+mod _ {ℓ} {B : Type ℓ} (k n : ℕ) (e : Iso (Fin n) (Fin k ⊎ B)) where
+  up : Fin (suc n) → Fin (suc k) ⊎ B
+  up first = inl first
+  up (next i) = initial k (e.fun i)
+
+  down : Fin (suc k) ⊎ B → Fin (suc n)
+  down (inl first) = first
+  down (inl (next i)) = next (e.inv (inl i))
+  down (inr y) = next (e.inv (inr y))
+
+  down-step : (z : Fin k ⊎ B) → down (initial k z) ≡ next (e.inv z)
+  unfolding down initial
+  down-step (inl i) = refl
+  down-step (inr y) = refl
+
+  up-down : (z : Fin (suc k) ⊎ B) → up (down z) ≡ z
+  unfolding up down initial
+  up-down (inl first) = refl
+  up-down (inl (next i)) = ap (initial k) (e.rinv (inl i))
+  up-down (inr y) = ap (initial k) (e.rinv (inr y))
+
+  down-up : (i : Fin (suc n)) → down (up i) ≡ i
+  unfolding up down
+  down-up first = refl
+  down-up (next i) = down-step (e.fun i) ∙ ap next (e.linv i)
+
+  pub add-first : Enumeration (Fin (suc k) ⊎ B)
+  add-first = (suc n, record { fun = up; inv = down; rinv = up-down; linv = down-up })
+
+none {ℓ} : {B : Type ℓ} → Fin zero ⊎ B → B
+none (inl i) = elim i [ ]
+none (inr y) = y
+
+none-inr {ℓ} : {B : Type ℓ} (z : Fin zero ⊎ B) → inr (none z) ≡ z
+unfolding none
+none-inr (inl i) = elim i [ ]
+none-inr (inr y) = refl
+
+pub adjoin {ℓ} : {B : Type ℓ} (k : ℕ) → Enumeration B → Enumeration (Fin k ⊎ B)
+unfolding none
+adjoin zero e = along e (record { fun = inr; inv = none; rinv = none-inr; linv = λ y. refl })
+adjoin (suc k) e = add-first k (adjoin k e).0 (adjoin k e).1
+
+mod _ {ℓ ℓ'} {A : Type ℓ} {B : Type ℓ'} (n : ℕ) (e : Iso (Fin n) A) where
+  sum-out : Fin n ⊎ B → A ⊎ B
+  sum-out (inl i) = inl (e.fun i)
+  sum-out (inr y) = inr y
+
+  sum-in : A ⊎ B → Fin n ⊎ B
+  sum-in (inl x) = inl (e.inv x)
+  sum-in (inr y) = inr y
+
+  sum-out-in : (z : A ⊎ B) → sum-out (sum-in z) ≡ z
+  unfolding sum-out sum-in
+  sum-out-in (inl x) = ap inl (e.rinv x)
+  sum-out-in (inr y) = refl
+
+  sum-in-out : (z : Fin n ⊎ B) → sum-in (sum-out z) ≡ z
+  unfolding sum-out sum-in
+  sum-in-out (inl i) = ap inl (e.linv i)
+  sum-in-out (inr y) = refl
+
+pub finite-sum {ℓ ℓ'} :
+    {A : Type ℓ} {B : Type ℓ'} → Enumeration A → Enumeration B → Enumeration (A ⊎ B)
+finite-sum e d = along (adjoin e.0 d) (record {
+  fun = sum-out e.0 e.1;
+  inv = sum-in e.0 e.1;
+  rinv = sum-out-in e.0 e.1;
+  linv = sum-in-out e.0 e.1;
+})
+
+mod _ {ℓ} {n : ℕ} (D : Fin (suc n) → Type ℓ) where
+  join : D first ⊎ ((i : Fin n) × D (next i)) → (i : Fin (suc n)) × D i
+  join (inl x) = (first, x)
+  join (inr y) = (next y.0, y.1)
+
+  cut : (i : Fin (suc n)) → D i → D first ⊎ ((i : Fin n) × D (next i))
+  cut first x = inl x
+  cut (next i) y = inr (i, y)
+
+  join-cut : (i : Fin (suc n)) (x : D i) → join (cut i x) ≡ (i, x)
+  unfolding join cut
+  join-cut first x = refl
+  join-cut (next i) y = refl
+
+  cut-join : (z : D first ⊎ ((i : Fin n) × D (next i))) → cut (join z).0 (join z).1 ≡ z
+  unfolding join cut
+  cut-join (inl x) = refl
+  cut-join (inr y) = refl
+
+  pub Σ-split : Iso (D first ⊎ ((i : Fin n) × D (next i))) ((i : Fin (suc n)) × D i)
+  Σ-split = record {
+    fun = join;
+    inv = λ z. cut z.0 z.1;
+    rinv = λ z. join-cut z.0 z.1;
+    linv = cut-join;
+  }
+
+pub finite-Σ {ℓ} : (n : ℕ) (D : Fin n → Type ℓ)
+    → ((i : Fin n) → Enumeration (D i))
+    → Enumeration ((i : Fin n) × D i)
+finite-Σ zero D d = (zero,
+    record {
+      fun = λ i. elim i [ ];
+      inv = λ z. elim z.0 [ ];
+      rinv = λ z. elim z.0 [ ];
+      linv = λ i. elim i [ ];
+    })
+finite-Σ (suc n) D d =
+    along (finite-sum (d first) (finite-Σ n (λ i. D (next i)) λ i. d (next i))) (Σ-split D)
+
+pub singleton {ℓ} : {A : Type ℓ} (x : A) → ((y : A) → x ≡ y) → Enumeration A
+singleton x s = (suc zero,
+    record {
+      fun = λ i. x;
+      inv = λ y. first;
+      rinv = s;
+      linv = elim [ first ↦ refl | next i ↦ elim i [ ] ];
+    })
+
+mod _ {m n : ℕ} where
+  cons : Fin n × (Fin m → Fin n) → Fin (suc m) → Fin n
+  cons z first = z.0
+  cons z (next i) = z.1 i
+
+  cons-uncons :
+      (f : Fin (suc m) → Fin n) (i : Fin (suc m)) → cons (f first, λ j. f (next j)) i ≡ f i
+  unfolding cons
+  cons-uncons f first = refl
+  cons-uncons f (next i) = refl
+
+  pub cons-iso : Iso (Fin n × (Fin m → Fin n)) (Fin (suc m) → Fin n)
+  unfolding cons
+  cons-iso = record {
+    fun = cons;
+    inv = λ f. (f first, λ i. f (next i));
+    rinv = λ f k i. cons-uncons f i k;
+    linv = λ z. refl;
+  }
+
+pub functions : (m n : ℕ) → Enumeration (Fin m → Fin n)
+functions zero n = singleton (λ i. elim i [ ]) λ h. fun_ext λ i. elim i [ ]
+functions (suc m) n = along (finite-Σ n (λ _. Fin m → Fin n) λ _. functions m n) cons-iso
+
+-- Filtering: the test may reject every entry.
+pub decide {ℓ} :
+    {P : Type ℓ} (b : Bool) → (P → b ≡ true) → (b ≡ true → P) → ((x y : P) → x ≡ y) → Enumeration P
+decide false yes' no' u = (zero,
+    record {
+      fun = λ i. elim i [ ];
+      inv = λ x. absurd (false≢true (yes' x));
+      rinv = λ x. absurd (false≢true (yes' x));
+      linv = λ i. elim i [ ];
+    })
+decide true yes' no' u = singleton (no' refl) (u (no' refl))
+
+pub filter {ℓ ℓ'} : {A : Type ℓ} (P : A → Type ℓ')
+    → ((x : A) (u v : P x) → u ≡ v)
+    → ((x : A) → Enumeration (P x))
+    → Enumeration A
+    → Enumeration ((x : A) × P x)
+filter {A = A} P uniq d e = along (finite-Σ e.0 (λ i. P (e.1.fun i)) λ i. d (e.1.fun i)) (record {
+  fun = λ z. (e.1.fun z.0, z.1);
+  inv = λ z. (e.1.inv z.0, subst P (sym (e.1.rinv z.0)) z.1);
+  rinv = λ z. Σ_prop_path (λ x. uniq x) (e.1.rinv z.0);
+  linv = λ z. Σ_prop_path (λ i. uniq (e.1.fun i)) (e.1.linv z.0);
+})
+
+implies : Bool → Bool → Bool
+implies false b = true
+implies true b = b
+
+imp-in : (a b : Bool) → (a ≡ true → b ≡ true) → implies a b ≡ true
+unfolding implies
+imp-in false b h = refl
+imp-in true b h = h refl
+
+imp-out : (a b : Bool) → implies a b ≡ true → a ≡ true → b ≡ true
+unfolding implies
+imp-out false b h q = absurd (false≢true q)
+imp-out true b h q = h
+
+pub test-inc : {m n : ℕ} (f : Fin m → Fin n) → Enumeration (Increasing f)
+test-inc {m} f = decide check forward reverse (inc-prop f)
+  where
+    ok : Fin m → Bool
+    ok i = (fins m).run λ j. implies (i ≺ j) (f i ≺ f j)
+
+    check : Bool
+    check = (fins m).run ok
+
+    forward : Increasing f → check ≡ true
+    forward h = (fins m).intro ok λ i.
+        (fins m).intro (λ j. implies (i ≺ j) (f i ≺ f j)) λ j. imp-in (i ≺ j) (f i ≺ f j) (h i j)
+
+    reverse : check ≡ true → Increasing f
+    reverse q i j =
+        imp-out (i ≺ j) (f i ≺ f j)
+          ((fins m).out (λ j'. implies (i ≺ j') (f i ≺ f j')) ((fins m).out ok q i) j)
+
+-- What an enumeration built by `adjoin` and `finite-sum` needs to compute
+-- at a literal index, for literal comparisons downstream (e.g. Order).
+pub unfolding enumerating = (along, comp_iso, initial, up, down, down-step, up-down, down-up,
+    add-first, none, none-inr, adjoin, sum-out, sum-in, sum-out-in, sum-in-out, finite-sum)
+
+-- An explicit enumeration makes a type finite in the sense of sst.Base.Finite.
+pub enumeration→finite {ℓ} : {A : Type ℓ} → Enumeration A → Finite A
+enumeration→finite e = ∣ (e.0, iso_to_equiv (comp_iso (inv_iso Fin-iso) e.1)) ∣₁

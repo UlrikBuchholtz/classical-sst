@@ -1,0 +1,122 @@
+-- sst.Placement.Iteration — the run of renewal steps and its program.
+-- A stage holds grades, a classifier H in V and a state at every point of H,
+-- in W. Only the classifier and the matching family at row zero enter the
+-- next classifier, so F (n+1) is Σ (X : F n), (M n X → U) by conversion and
+-- the drop is the first projection.
+
+from sst.Placement.State use State
+from sst.Placement.Step use Grades, Laws, advance, assembled, masks, shift, shift-laws
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use start, start_of
+from sst.Tags.Columns use Tag, ◌∘◌
+from sst.Tags.Finite use tags-finite, tags-set
+from sst.Tags.Subselection use by-vertices, cancel
+from sst.Target use Program
+from std.Equiv use id_equiv
+from std.Nat use suc, zero, ℕ
+from std.Path use refl, ◌≡◌
+
+-- A stage of the run.
+pub record Stage {ℓ} : Type (ℓ + 2) where
+  pub grades : Grades
+  pub laws : Laws grades
+  pub H : Type (ℓ + 1)
+  pub at : H → State {ℓ} (masks grades)
+
+-- The matching type of a point: row zero of its state.
+abbrev pub matching {ℓ} : (q : Stage {ℓ}) → q.H → Type ℓ
+matching q X = (q.at X).bank.L zero
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  -- The next stage: a point and a family over its matching type, renewed
+  -- along that family.
+  abbrev pub extend : Stage {ℓ} → Stage {ℓ}
+  extend q = record {
+    grades = shift q.grades;
+    laws = shift-laws q.grades q.laws;
+    H = (X : q.H) × (matching q X → Type ℓ);
+    at = λ p. advance q.grades q.laws (q.at p.0) p.1 op;
+  }
+
+  mod _ (𝔾 : Grades) (law : Laws 𝔾) where
+    -- The run from the vertex states over U.
+    unfoldable pub run : ℕ → Stage {ℓ}
+    run zero = record {
+      grades = 𝔾;
+      laws = law;
+      H = Type ℓ;
+      at = λ X. start_of (masks 𝔾) law.P-set law.mono law.P-finite op X;
+    }
+    run (suc n) = extend (run n)
+
+    abbrev pub F : ℕ → Type (ℓ + 1)
+    F n = (run n).H
+
+    abbrev pub M : (n : ℕ) → F n → Type ℓ
+    M n X = matching (run n) X
+
+    pub base : F zero ≡ Type ℓ
+    unfolding run
+    base = refl
+
+    pub extension : (n : ℕ) → F (suc n) ≡ ((X : F n) × (M n X → Type ℓ))
+    unfolding run
+    extension n = refl
+
+    pub drop : (n : ℕ) → F (suc n) → F n
+    unfolding run
+    drop n X = X.0
+
+    -- The run as a program in the sense of sst.Target, with the identity
+    -- as extension equivalence.
+    unfoldable pub program : Program {ℓ}
+    unfolding run
+    program = record { F = F; M = M; ext = λ n. id_equiv ((X : F n) × (M n X → Type ℓ)) }
+
+-- Columns at σ: masks Tag (σ d) (σ m), vertices Tag 0 (σ m), both laws refl.
+abbrev pub columns : (ℕ → ℕ) → Grades
+columns σ = record {
+  T = λ d m. Tag (σ d) (σ m);
+  P = λ m. Tag zero (σ m);
+  comp = λ s l. s ∘ l;
+  act = λ s t. s ∘ t;
+  assoc = λ s l t. refl;
+  act-assoc = λ s l t. refl;
+}
+
+pub columns-laws : (σ : ℕ → ℕ) → Laws (columns σ)
+columns-laws σ = record {
+  T-set = λ d m. tags-set (σ d) (σ m);
+  T-finite = λ d m. tags-finite (σ d) (σ m);
+  P-set = λ m. tags-set zero (σ m);
+  P-finite = λ m. tags-finite zero (σ m);
+  mono = λ k d s. cancel s;
+  by-vertices = λ s r e. by-vertices s r e;
+}
+
+-- The Columns run starts at σ = suc, so row zero holds the edges
+-- Tag 0 1 → X and M 0 X is X × X up to Tag 0 1 ≃ Fin 2.
+abbrev pub columns_run {ℓ} : Operation {ℓ} → ℕ → Stage {ℓ}
+columns_run op = run op (columns λ n. suc n) (columns-laws λ n. suc n)
+
+abbrev pub columns_program {ℓ} : Operation {ℓ} → Program {ℓ}
+columns_program op = program op (columns λ n. suc n) (columns-laws λ n. suc n)
+
+-- Row zero of the columns run holds the edges.
+pub columns-matching₀ {ℓ} : (op : Operation {ℓ})
+    → unfold run in
+      (X : Type ℓ)
+      → M op (columns λ n. suc n) (columns-laws λ n. suc n) zero X ≡ (Tag zero (suc zero) → X)
+unfolding run start_of start
+columns-matching₀ op X = refl
+
+-- Row zero after one step: triangles' vertex lists with a family value on
+-- each edge (L⁺ 0 of the vertex bank).
+pub columns-matching₁ {ℓ} : (op : Operation {ℓ})
+    → unfold run start_of start in
+      (p : (X : Type ℓ) × ((Tag zero (suc zero) → X) → Type ℓ))
+      → M op (columns λ n. suc n) (columns-laws λ n. suc n) (suc zero) p ≡ (
+          (x : Tag zero (suc (suc zero)) → p.0) × ((t : Tag (suc zero) (suc (suc zero)))
+            → p.1 λ v. x (t ∘ v)))
+unfolding run start_of start advance assembled
+columns-matching₁ op p = refl

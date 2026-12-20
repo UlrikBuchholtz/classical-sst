@@ -1,0 +1,311 @@
+-- sst.Comparison.Faces — lists on literal tags as the ordered faces of
+-- Target: sections over Tag p t are tuples in lexicographic order
+-- (Tags.Tuples.ordered), and a family over Tag 0 1 → X is moved to the
+-- family over X × X along the inverse of that comparison.
+
+from sst.Comparison.Equivs use back, subst_equiv, ×_equiv, Σ_over
+from sst.Tags.Columns use Tag, ◌∘◌
+from sst.Tags.Tuples use ordered, ordering
+from sst.Target use B₁, B₂, B₃, B₄
+from std.Equiv use
+    comp_equiv, comp_iso, equiv_to_iso, iso_to_equiv, Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.Nat use suc, zero
+from std.Path use refl
+
+-- Vertex lists of an edge.
+unfoldable pub vertices₁ {ℓ} : (X : Type ℓ) → (Tag zero (suc zero) → X) ≃ B₁ X
+unfolding ordering
+vertices₁ X = iso_to_equiv (ordered λ _. X)
+
+mod _ {ℓ} (X : Type ℓ) (E : (Tag zero (suc zero) → X) → Type ℓ) where
+  -- The family on pairs.
+  abbrev pub E₁ : B₁ X → Type ℓ
+  E₁ b = E ((equiv_to_iso (vertices₁ X)).inv b)
+
+  -- Row zero after one step: vertex lists of a triangle with a value on
+  -- each edge.
+  abbrev pub L₁ : Type ℓ
+  L₁ =
+      (x : Tag zero (suc (suc zero)) → X) × ((t : Tag (suc zero) (suc (suc zero)))
+        → E λ v. x (t ∘ v))
+
+  unfoldable pub triangle-vertices : (Tag zero (suc (suc zero)) → X) ≃ (X × (X × X))
+  unfolding ordering
+  triangle-vertices = iso_to_equiv (ordered λ _. X)
+
+  abbrev pub triangle-edges : X × (X × X) → Type ℓ
+  triangle-edges x = E₁ (x.0, x.1.0) × (E₁ (x.0, x.1.1) × E₁ (x.1.0, x.1.1))
+
+  unfoldable pub edge-values : (x : Tag zero (suc (suc zero)) → X)
+      → ((t : Tag (suc zero) (suc (suc zero))) → E λ v. x (t ∘ v))
+        ≃ triangle-edges (triangle-vertices.0 x)
+  unfolding ordering triangle-vertices vertices₁
+  edge-values x =
+      comp_equiv (iso_to_equiv (ordered λ t. E λ v. x (t ∘ v))) (
+        ×_equiv (back (vertices₁ X) E _)
+          (×_equiv (back (vertices₁ X) E _) (back (vertices₁ X) E _)))
+
+  unfoldable pub flatten₂ : ((x : X × (X × X)) × triangle-edges x) ≃ B₂ (X, E₁)
+  flatten₂ = iso_to_equiv record {
+    fun = λ w. (w.0.0, w.0.1.0, w.0.1.1, w.1.0, w.1.1.0, w.1.1.1);
+    inv = λ b. ((b.0, (b.1, b.2)), (b.3, (b.4, b.5)));
+    rinv = λ b. refl;
+    linv = λ w. refl;
+  }
+
+  -- The three vertices and three edges of a triangle.
+  unfoldable pub edges₂ : L₁ ≃ B₂ (X, E₁)
+  edges₂ = comp_equiv (Σ_over triangle-edges triangle-vertices edge-values) flatten₂
+
+  -- Row zero after two steps, before the faces: vertex lists of a
+  -- tetrahedron with a value on each edge.
+  abbrev pub L₂ : Type ℓ
+  L₂ =
+      (x : Tag zero (suc (suc (suc zero))) → X) × ((t : Tag (suc zero) (suc (suc (suc zero))))
+        → E λ v. x (t ∘ v))
+
+  -- The face of such a list along a tag.
+  abbrev pub face : Tag (suc (suc zero)) (suc (suc (suc zero))) → L₂ → L₁
+  face t x = (λ u. x.0 (t ∘ u), λ l. x.1 (t ∘ l))
+
+  unfoldable pub tetra-vertices : (Tag zero (suc (suc (suc zero))) → X) ≃ (X × (X × (X × X)))
+  unfolding ordering
+  tetra-vertices = iso_to_equiv (ordered λ _. X)
+
+  -- Edges 01, 02, 03, 12, 13, 23.
+  abbrev pub tetra-edges : X × (X × (X × X)) → Type ℓ
+  tetra-edges x =
+      E₁ (x.0, x.1.0)
+      × (E₁ (x.0, x.1.1.0)
+          × (E₁ (x.0, x.1.1.1)
+              × (E₁ (x.1.0, x.1.1.0) × (E₁ (x.1.0, x.1.1.1) × E₁ (x.1.1.0, x.1.1.1)))))
+
+  unfoldable pub tetra-edge-values : (x : Tag zero (suc (suc (suc zero))) → X)
+      → ((t : Tag (suc zero) (suc (suc (suc zero)))) → E λ v. x (t ∘ v))
+        ≃ tetra-edges (tetra-vertices.0 x)
+  unfolding ordering tetra-vertices vertices₁
+  tetra-edge-values x = comp_equiv (iso_to_equiv (ordered λ t. E λ v. x (t ∘ v))) (
+      ×_equiv (back (vertices₁ X) E _) (
+        ×_equiv (back (vertices₁ X) E _) (
+          ×_equiv (back (vertices₁ X) E _) (
+            ×_equiv (back (vertices₁ X) E _)
+              (×_equiv (back (vertices₁ X) E _) (back (vertices₁ X) E _))))))
+
+  unfoldable pub tetra-base : L₂ ≃ ((v : X × (X × (X × X))) × tetra-edges v)
+  tetra-base = Σ_over tetra-edges tetra-vertices tetra-edge-values
+
+  mod _ (D : L₁ → Type ℓ) where
+    -- The family on triangles.
+    abbrev pub D₂ : B₂ (X, E₁) → Type ℓ
+    D₂ b = D ((equiv_to_iso edges₂).inv b)
+
+    -- Faces 012, 013, 023, 123.
+    abbrev pub tetra-faces : ((v : X × (X × (X × X))) × tetra-edges v) → Type ℓ
+    tetra-faces w =
+        D₂ (w.0.0, w.0.1.0, w.0.1.1.0, w.1.0, w.1.1.0, w.1.1.1.1.0)
+        × (D₂ (w.0.0, w.0.1.0, w.0.1.1.1, w.1.0, w.1.1.1.0, w.1.1.1.1.1.0)
+            × (D₂ (w.0.0, w.0.1.1.0, w.0.1.1.1, w.1.1.0, w.1.1.1.0, w.1.1.1.1.1.1)
+                × D₂ (w.0.1.0, w.0.1.1.0, w.0.1.1.1, w.1.1.1.1.0, w.1.1.1.1.1.0, w.1.1.1.1.1.1)))
+
+    unfoldable pub face-values : (x : L₂)
+        → ((t : Tag (suc (suc zero)) (suc (suc (suc zero)))) → D (face t x))
+          ≃ tetra-faces (tetra-base.0 x)
+    unfolding ordering edges₂ tetra-base tetra-vertices tetra-edge-values triangle-vertices
+        edge-values flatten₂ vertices₁ Σ_over ×_equiv back Σ_cong_equiv_fst Σ_cong_equiv_snd
+        comp_iso subst_equiv
+    face-values x = comp_equiv (iso_to_equiv (ordered λ t. D (face t x))) (
+        ×_equiv (back edges₂ D _)
+          (×_equiv (back edges₂ D _) (×_equiv (back edges₂ D _) (back edges₂ D _))))
+
+    unfoldable pub flatten₃ :
+        ((w : (v : X × (X × (X × X))) × tetra-edges v) × tetra-faces w) ≃ B₃ ((X, E₁), D₂)
+    flatten₃ = iso_to_equiv record {
+      fun = λ u. (u.0.0.0, u.0.0.1.0, u.0.0.1.1.0, u.0.0.1.1.1, u.0.1.0, u.0.1.1.0, u.0.1.1.1.0,
+          u.0.1.1.1.1.0, u.0.1.1.1.1.1.0, u.0.1.1.1.1.1.1, u.1.0, u.1.1.0, u.1.1.1.0, u.1.1.1.1);
+      inv = λ b. (((b.0, (b.1, (b.2, b.3))), (b.4, (b.5, (b.6, (b.7, (b.8, b.9)))))), (b.10, (b.11,
+          (b.12, b.13))));
+      rinv = λ b. refl;
+      linv = λ u. refl;
+    }
+
+    -- The tetrahedral boundary, with the faces of a list as given.
+    unfoldable pub tetrahedra :
+        ((x : L₂) × ((t : Tag (suc (suc zero)) (suc (suc (suc zero)))) → D (face t x)))
+        ≃ B₃ ((X, E₁), D₂)
+    tetrahedra = comp_equiv (Σ_over tetra-faces tetra-base face-values) flatten₃
+
+-- Height 3: lists on Tag 0 4 with edge and triangle values, read as the
+-- ordered cells of a 4-simplex.
+mod _ {ℓ} (X : Type ℓ) (E : (Tag zero (suc zero) → X) → Type ℓ) where
+  -- Row zero after two steps, as vertex lists of a 4-simplex with a value
+  -- on each edge.
+  abbrev pub L₃ : Type ℓ
+  L₃ =
+      (x : Tag zero (suc (suc (suc (suc zero)))) → X) × ((t : Tag (suc zero)
+          (suc (suc (suc (suc zero)))))
+        → E λ v. x (t ∘ v))
+
+  abbrev pub face₃ : Tag (suc (suc zero)) (suc (suc (suc (suc zero)))) → L₃ → L₁ X E
+  face₃ t x = (λ u. x.0 (t ∘ u), λ l. x.1 (t ∘ l))
+
+  abbrev pub faceT : Tag (suc (suc (suc zero))) (suc (suc (suc (suc zero)))) → L₃ → L₂ X E
+  faceT t x = (λ u. x.0 (t ∘ u), λ l. x.1 (t ∘ l))
+
+  unfoldable pub penta-vertices :
+      (Tag zero (suc (suc (suc (suc zero)))) → X) ≃ (X × (X × (X × (X × X))))
+  unfolding ordering
+  penta-vertices = iso_to_equiv (ordered λ _. X)
+
+  -- Edges 01, 02, 03, 04, 12, 13, 14, 23, 24, 34.
+  abbrev pub penta-edges : X × (X × (X × (X × X))) → Type ℓ
+  penta-edges x =
+      E₁ X E (x.0, x.1.0)
+      × (E₁ X E (x.0, x.1.1.0)
+          × (E₁ X E (x.0, x.1.1.1.0)
+              × (E₁ X E (x.0, x.1.1.1.1)
+                  × (E₁ X E (x.1.0, x.1.1.0)
+                      × (E₁ X E (x.1.0, x.1.1.1.0)
+                          × (E₁ X E (x.1.0, x.1.1.1.1)
+                              × (E₁ X E (x.1.1.0, x.1.1.1.0)
+                                  × (E₁ X E (x.1.1.0, x.1.1.1.1)
+                                      × E₁ X E (x.1.1.1.0, x.1.1.1.1)))))))))
+
+  unfoldable pub penta-edge-values : (x : Tag zero (suc (suc (suc (suc zero)))) → X)
+      → ((t : Tag (suc zero) (suc (suc (suc (suc zero))))) → E λ v. x (t ∘ v))
+        ≃ penta-edges (penta-vertices.0 x)
+  unfolding ordering penta-vertices vertices₁
+  penta-edge-values x = comp_equiv (iso_to_equiv (ordered λ t. E λ v. x (t ∘ v))) (
+      ×_equiv (back (vertices₁ X) E _) (
+        ×_equiv (back (vertices₁ X) E _) (
+          ×_equiv (back (vertices₁ X) E _) (
+            ×_equiv (back (vertices₁ X) E _) (
+              ×_equiv (back (vertices₁ X) E _) (
+                ×_equiv (back (vertices₁ X) E _) (
+                  ×_equiv (back (vertices₁ X) E _) (
+                    ×_equiv (back (vertices₁ X) E _)
+                      (×_equiv (back (vertices₁ X) E _) (back (vertices₁ X) E _))))))))))
+
+  unfoldable pub penta-base₁ : L₃ ≃ ((v : X × (X × (X × (X × X)))) × penta-edges v)
+  penta-base₁ = Σ_over penta-edges penta-vertices penta-edge-values
+
+  mod _ (D : L₁ X E → Type ℓ) where
+    -- Triangles 012, 013, 014, 023, 024, 034, 123, 124, 134, 234.
+    abbrev pub penta-triangles : ((v : X × (X × (X × (X × X)))) × penta-edges v) → Type ℓ
+    penta-triangles w =
+        D₂ X E D (w.0.0, w.0.1.0, w.0.1.1.0, w.1.0, w.1.1.0, w.1.1.1.1.1.0)
+        × (D₂ X E D (w.0.0, w.0.1.0, w.0.1.1.1.0, w.1.0, w.1.1.1.0, w.1.1.1.1.1.1.0)
+            × (D₂ X E D (w.0.0, w.0.1.0, w.0.1.1.1.1, w.1.0, w.1.1.1.1.0, w.1.1.1.1.1.1.1.0)
+                × (D₂ X E D (w.0.0, w.0.1.1.0, w.0.1.1.1.0, w.1.1.0, w.1.1.1.0, w.1.1.1.1.1.1.1.1.0)
+                    × (D₂ X E D (w.0.0, w.0.1.1.0, w.0.1.1.1.1, w.1.1.0, w.1.1.1.1.0,
+                          w.1.1.1.1.1.1.1.1.1.0)
+                        × (D₂ X E D (w.0.0, w.0.1.1.1.0, w.0.1.1.1.1, w.1.1.1.0, w.1.1.1.1.0,
+                              w.1.1.1.1.1.1.1.1.1.1)
+                            × (D₂ X E D (w.0.1.0, w.0.1.1.0, w.0.1.1.1.0, w.1.1.1.1.1.0,
+                                  w.1.1.1.1.1.1.0, w.1.1.1.1.1.1.1.1.0)
+                                × (D₂ X E D (w.0.1.0, w.0.1.1.0, w.0.1.1.1.1, w.1.1.1.1.1.0,
+                                      w.1.1.1.1.1.1.1.0, w.1.1.1.1.1.1.1.1.1.0)
+                                    × (D₂ X E D (w.0.1.0, w.0.1.1.1.0, w.0.1.1.1.1, w.1.1.1.1.1.1.0,
+                                          w.1.1.1.1.1.1.1.0, w.1.1.1.1.1.1.1.1.1.1)
+                                        × D₂ X E D (w.0.1.1.0, w.0.1.1.1.0, w.0.1.1.1.1,
+                                            w.1.1.1.1.1.1.1.1.0, w.1.1.1.1.1.1.1.1.1.0,
+                                            w.1.1.1.1.1.1.1.1.1.1)))))))))
+
+    unfoldable pub triangle-values : (x : L₃)
+        → ((l : Tag (suc (suc zero)) (suc (suc (suc (suc zero))))) → D (face₃ l x))
+          ≃ penta-triangles (penta-base₁.0 x)
+    unfolding ordering edges₂ penta-base₁ penta-vertices penta-edge-values triangle-vertices
+        edge-values flatten₂ vertices₁ Σ_over ×_equiv back Σ_cong_equiv_fst Σ_cong_equiv_snd
+        comp_iso subst_equiv
+    triangle-values x = comp_equiv (iso_to_equiv (ordered λ l. D (face₃ l x))) (
+        ×_equiv (back (edges₂ X E) D _) (
+          ×_equiv (back (edges₂ X E) D _) (
+            ×_equiv (back (edges₂ X E) D _) (
+              ×_equiv (back (edges₂ X E) D _) (
+                ×_equiv (back (edges₂ X E) D _) (
+                  ×_equiv (back (edges₂ X E) D _) (
+                    ×_equiv (back (edges₂ X E) D _) (
+                      ×_equiv (back (edges₂ X E) D _)
+                        (×_equiv (back (edges₂ X E) D _) (back (edges₂ X E) D _))))))))))
+
+    abbrev pub L₃° : Type ℓ
+    L₃° = (x : L₃) × ((l : Tag (suc (suc zero)) (suc (suc (suc (suc zero))))) → D (face₃ l x))
+
+    unfoldable pub penta-base₂ :
+        L₃° ≃ ((w : (v : X × (X × (X × (X × X)))) × penta-edges v) × penta-triangles w)
+    penta-base₂ = Σ_over penta-triangles penta-base₁ triangle-values
+
+    -- The tetrahedral face of such a list, with its triangle values.
+    abbrev pub face° :
+        Tag (suc (suc (suc zero))) (suc (suc (suc (suc zero))))
+        → L₃°
+        → (x : L₂ X E) × ((t : Tag (suc (suc zero)) (suc (suc (suc zero)))) → D (face X E t x))
+    face° t w = (faceT t w.0, λ l. w.1 (t ∘ l))
+
+    mod _
+        (V : ((x : L₂ X E) × ((t : Tag (suc (suc zero)) (suc (suc (suc zero)))) → D (face X E t x)))
+          → Type ℓ) where
+      -- The family on boundaries of tetrahedra.
+      abbrev pub V₃ : B₃ ((X, E₁ X E), D₂ X E D) → Type ℓ
+      V₃ b = V ((equiv_to_iso (tetrahedra X E D)).inv b)
+
+      -- Tetrahedra 0123, 0124, 0134, 0234, 1234.
+      abbrev pub penta-faces :
+          ((w : (v : X × (X × (X × (X × X)))) × penta-edges v) × penta-triangles w) → Type ℓ
+      penta-faces u =
+          V₃ (u.0.0.0, u.0.0.1.0, u.0.0.1.1.0, u.0.0.1.1.1.0, u.0.1.0, u.0.1.1.0, u.0.1.1.1.0,
+            u.0.1.1.1.1.1.0, u.0.1.1.1.1.1.1.0, u.0.1.1.1.1.1.1.1.1.0, u.1.0, u.1.1.0, u.1.1.1.1.0,
+            u.1.1.1.1.1.1.1.0)
+          × (V₃ (u.0.0.0, u.0.0.1.0, u.0.0.1.1.0, u.0.0.1.1.1.1, u.0.1.0, u.0.1.1.0, u.0.1.1.1.1.0,
+                u.0.1.1.1.1.1.0, u.0.1.1.1.1.1.1.1.0, u.0.1.1.1.1.1.1.1.1.1.0, u.1.0, u.1.1.1.0,
+                u.1.1.1.1.1.0, u.1.1.1.1.1.1.1.1.0)
+              × (V₃ (u.0.0.0, u.0.0.1.0, u.0.0.1.1.1.0, u.0.0.1.1.1.1, u.0.1.0, u.0.1.1.1.0,
+                    u.0.1.1.1.1.0, u.0.1.1.1.1.1.1.0, u.0.1.1.1.1.1.1.1.0, u.0.1.1.1.1.1.1.1.1.1.1,
+                    u.1.1.0, u.1.1.1.0, u.1.1.1.1.1.1.0, u.1.1.1.1.1.1.1.1.1.0)
+                  × (V₃ (u.0.0.0, u.0.0.1.1.0, u.0.0.1.1.1.0, u.0.0.1.1.1.1, u.0.1.1.0, u.0.1.1.1.0,
+                        u.0.1.1.1.1.0, u.0.1.1.1.1.1.1.1.1.0, u.0.1.1.1.1.1.1.1.1.1.0,
+                        u.0.1.1.1.1.1.1.1.1.1.1, u.1.1.1.1.0, u.1.1.1.1.1.0, u.1.1.1.1.1.1.0,
+                        u.1.1.1.1.1.1.1.1.1.1)
+                      × V₃ (u.0.0.1.0, u.0.0.1.1.0, u.0.0.1.1.1.0, u.0.0.1.1.1.1, u.0.1.1.1.1.1.0,
+                          u.0.1.1.1.1.1.1.0, u.0.1.1.1.1.1.1.1.0, u.0.1.1.1.1.1.1.1.1.0,
+                          u.0.1.1.1.1.1.1.1.1.1.0, u.0.1.1.1.1.1.1.1.1.1.1, u.1.1.1.1.1.1.1.0,
+                          u.1.1.1.1.1.1.1.1.0, u.1.1.1.1.1.1.1.1.1.0, u.1.1.1.1.1.1.1.1.1.1))))
+
+      unfoldable pub face-values₄ : (w : L₃°)
+          → ((t : Tag (suc (suc (suc zero))) (suc (suc (suc (suc zero))))) → V (face° t w))
+            ≃ penta-faces (penta-base₂.0 w)
+      unfolding ordering edges₂ penta-base₁ penta-base₂ penta-vertices penta-edge-values
+          triangle-values triangle-vertices edge-values flatten₂ vertices₁ Σ_over ×_equiv back
+          Σ_cong_equiv_fst Σ_cong_equiv_snd comp_iso subst_equiv tetrahedra flatten₃ face-values
+          tetra-base tetra-vertices tetra-edge-values
+      face-values₄ w = comp_equiv (iso_to_equiv (ordered λ t. V (face° t w))) (
+          ×_equiv (back (tetrahedra X E D) V _) (
+            ×_equiv (back (tetrahedra X E D) V _) (
+              ×_equiv (back (tetrahedra X E D) V _)
+                (×_equiv (back (tetrahedra X E D) V _) (back (tetrahedra X E D) V _)))))
+
+      unfoldable pub flatten₄ :
+          ((u : (w : (v : X × (X × (X × (X × X)))) × penta-edges v) × penta-triangles w)
+            × penta-faces u)
+          ≃ B₄ (((X, E₁ X E), D₂ X E D), V₃)
+      flatten₄ = iso_to_equiv record {
+        fun = λ z. (z.0.0.0.0, z.0.0.0.1.0, z.0.0.0.1.1.0, z.0.0.0.1.1.1.0, z.0.0.0.1.1.1.1,
+            z.0.0.1.0, z.0.0.1.1.0, z.0.0.1.1.1.0, z.0.0.1.1.1.1.0, z.0.0.1.1.1.1.1.0,
+            z.0.0.1.1.1.1.1.1.0, z.0.0.1.1.1.1.1.1.1.0, z.0.0.1.1.1.1.1.1.1.1.0,
+            z.0.0.1.1.1.1.1.1.1.1.1.0, z.0.0.1.1.1.1.1.1.1.1.1.1, z.0.1.0, z.0.1.1.0, z.0.1.1.1.0,
+            z.0.1.1.1.1.0, z.0.1.1.1.1.1.0, z.0.1.1.1.1.1.1.0, z.0.1.1.1.1.1.1.1.0,
+            z.0.1.1.1.1.1.1.1.1.0, z.0.1.1.1.1.1.1.1.1.1.0, z.0.1.1.1.1.1.1.1.1.1.1, z.1.0, z.1.1.0,
+            z.1.1.1.0, z.1.1.1.1.0, z.1.1.1.1.1);
+        inv = λ b. ((((b.0, (b.1, (b.2, (b.3, b.4)))), (b.5, (b.6, (b.7, (b.8, (b.9, (b.10, (b.11,
+                (b.12, (b.13, b.14)))))))))),
+              (b.15, (b.16, (b.17, (b.18, (b.19, (b.20, (b.21, (b.22, (b.23, b.24)))))))))),
+            (b.25, (b.26, (b.27, (b.28, b.29)))));
+        rinv = λ b. refl;
+        linv = λ z. refl;
+      }
+
+      -- The 4-simplex boundary, with the tetrahedral faces of a list as given.
+      unfoldable pub pentachora :
+          ((w : L₃°) × ((t : Tag (suc (suc (suc zero))) (suc (suc (suc (suc zero)))))
+              → V (face° t w)))
+          ≃ B₄ (((X, E₁ X E), D₂ X E D), V₃)
+      pentachora = comp_equiv (Σ_over penta-faces penta-base₂ face-values₄) flatten₄

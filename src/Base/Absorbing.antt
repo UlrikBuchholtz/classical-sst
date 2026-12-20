@@ -1,0 +1,68 @@
+-- sst.Base.Absorbing — the absorbing telescope, from pattern (ii)
+-- of the finite-join criterion.
+--
+-- C is connected and s : C → C. If, given c₀ : C, there merely exists an
+-- operation ⊕ with comm, assoc and idem (s a ⊕ s a ≡ s a), then the colimit of
+-- C → C → C → … along s is acyclic. No coherence between the three laws is used.
+
+from sst.Base.Acyclic use IsAcyclic
+from sst.Base.Connected use IsConnected
+from sst.Base.Criterion use FiniteJoinCriterion-ii, Pattern-ii, pt
+from sst.Base.Sequential use SeqColim, SeqDiagram
+from std.Logic use ∥∥₁_map
+from std.Nat use ℕ
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- The constant sequence at C, with transition s.
+abbrev pub const_seq {κ} : (C : Type κ) → (C → C) → SeqDiagram {κ}
+const_seq C s = record { obj = λ n. C; map = λ n. s }
+
+-- An operation on C that is commutative, associative and absorbs s-images.
+pub record Absorbing {κ} (C : Type κ) (s : C → C) : Type κ where
+  pub op : C → C → C
+  pub comm : (a b : C) → op a b ≡ op b a
+  pub assoc : (a b c : C) → op (op a b) c ≡ op a (op b c)
+  pub idem : (a : C) → op (s a) (s a) ≡ s a
+
+mod _ {κ} {C : Type κ} (s : C → C) (A : Absorbing C s) where
+  -- Pattern (ii) at stage n, with * = pt c₀ n:
+  --   K(u, v) = s u ⊕ s v,    H(u, v) = (s u ⊕ s v) ⊕ s *.
+  -- Pointings: K(*,*) = s* by idem; H(*,*) = s* ⊕ s* = s* by idem twice.
+  -- All five restrictions are joined to K_l(u) = s u ⊕ s*.
+  pub absorbing-pattern : (c₀ : C) (n : ℕ) → Pattern-ii (const_seq C s) c₀ n
+  absorbing-pattern c₀ n = record {
+    H = λ u v. A.op (A.op (s u) (s v)) (s p);
+    K = λ u v. A.op (s u) (s v);
+    H-pt = ap (λ z. A.op z (s p)) (A.idem p) ∙ A.idem p;
+    K-pt = A.idem p;
+    Hl~Hr = λ u. ap (λ z. A.op z (s p)) (A.comm (s u) (s p));
+    Hr~Hd = λ u. sym (ap (λ z. A.op z (s p)) (A.comm (s u) (s p))) ∙ Hl~Kl u ∙ sym (Hd~Kl u);
+    Hd~Kl = Hd~Kl;
+    Kl~Kr = λ u. A.comm (s u) (s p);
+    Kd~m = A.idem;
+  }
+    where
+      p : C
+      p = pt (const_seq C s) c₀ n
+
+      -- H_l(u) = (su ⊕ s*) ⊕ s* = su ⊕ (s* ⊕ s*) = su ⊕ s*, by assoc and idem.
+      Hl~Kl : (u : C) → A.op (A.op (s u) (s p)) (s p) ≡ A.op (s u) (s p)
+      Hl~Kl u = A.assoc (s u) (s p) (s p) ∙ ap (λ z. A.op (s u) z) (A.idem p)
+
+      -- H_d(u) = (su ⊕ su) ⊕ s* = su ⊕ s*, by idem.
+      Hd~Kl : (u : C) → A.op (A.op (s u) (s u)) (s p) ≡ A.op (s u) (s p)
+      Hd~Kl u = ap (λ z. A.op z (s p)) (A.idem u)
+
+-- The absorbing telescope is acyclic, given pattern (ii).
+mod _ {κ} (crit : FiniteJoinCriterion-ii {κ}) where
+  pub absorbing-acyclic : {C : Type κ} (conn : IsConnected C) (s : C → C)
+      → ((c₀ : C) → ∥ Absorbing C s ∥₁)
+      → IsAcyclic (SeqColim (const_seq C s))
+  absorbing-acyclic {C = C} conn s ops =
+      crit (const_seq C s) (λ n. conn) λ c₀. ∥∥₁_map (ops c₀) λ A. absorbing-pattern s A c₀
+
+  -- The form with the operation given as data.
+  pub absorbing-acyclic' : {C : Type κ} (conn : IsConnected C) (s : C → C)
+      → Absorbing C s
+      → IsAcyclic (SeqColim (const_seq C s))
+  absorbing-acyclic' conn s A = absorbing-acyclic conn s λ c₀. ∣ A ∣₁

@@ -1,0 +1,171 @@
+-- sst.Base.FiniteJoinsDec — composites of transitions factor through the
+-- iterated diagonal after suspension, and null diagonals contract the colimit.
+--
+-- "S F factors through S δ_k" is stated through loop spaces, for every pointed
+-- Z (`Dec k F`): each pointed map φ : B → ΩZ has a loop Ψ φ in M_k(A, Z) with
+-- φ ∘ F ≡ diagL k (Ψ φ) pointwise. Ψ need not be pointed or natural: where the
+-- step needs a pointed family it is normalized, b ↦ Ψ(d b) · Ψ(d *)⁻¹. With
+-- curried maps the step from F to f ∘ F (`dec-comp`) uses the factorization of
+-- F twice, once inside and once outside. Composites along runs (`dec-run`)
+-- append transitions at the end.
+--
+-- `dec-null→acyclic`: if the composite of each block of a
+-- diagram factors through a diagonal that is null on its stage, the
+-- suspended blocks are constant, so colim S D is contractible
+-- (sst.Base.Blocks) and colim D is acyclic (sst.Base.SuspColim).
+
+from sst.Base.Acyclic use IsAcyclic, Susp, merid, north, south
+from sst.Base.Blocks use Run, act, end, null_blocks→contr, stay, step, steps
+from sst.Base.FiniteJoinsNull use M, Map∗, Ptd, diagL, diagL-∙, Ω
+from sst.Base.Sequential use SeqColim, SeqDiagram, over_path
+from sst.Base.SuspColim use Susp-map, SuspSeq, colim-acyclic
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, sym, sym_∙, ∙_assoc, ∙_refl, ∙_sym, ◌∙◌, ◌≡◌
+
+-- The pointed loop space.
+abbrev pub ΩP {κ} : Ptd {κ} → Ptd {κ}
+ΩP Z = (Ω Z, refl)
+
+mod _ {κ} {B : Type κ} (b₀ : B) (Z : Ptd {κ}) where
+  -- Map∗(B, ΩZ) and Ω Map∗(B, Z) agree up to η.
+  abbrev pub toL : (Map∗ B b₀ (ΩP Z)).0 → Ω (Map∗ B b₀ Z)
+  toL φ = λ i. (λ b. φ.0 b i, λ j. φ.1 j i)
+
+  abbrev pub fromL : Ω (Map∗ B b₀ Z) → (Map∗ B b₀ (ΩP Z)).0
+  fromL l = (λ b i. (l i).0 b, λ j i. (l i).1 j)
+
+mod _ {κ} {A : Type κ} (a₀ : A) {B : Type κ} (b₀ : B) where
+  -- F : A → B factors, after suspension, through δ_k on A.
+  abbrev pub Dec : ℕ → (A → B) → Type (κ + 1)
+  Dec k F =
+      (Z : Ptd {κ})
+      → (Ψ : (Map∗ B b₀ (ΩP Z)).0 → Ω (M a₀ k Z)) × ((φ : (Map∗ B b₀ (ΩP Z)).0) (a : A)
+          → φ.0 (F a) ≡ diagL a₀ k Z (Ψ φ) a)
+
+-- The identity factors through δ₀.
+pub dec-id {κ} : {A : Type κ} (a₀ : A) → Dec a₀ a₀ zero λ a. a
+unfolding diagL
+dec-id a₀ Z = (toL a₀ Z, λ φ a. refl)
+
+-- (x · y⁻¹) · y ≡ x.
+pub ∙sym∙ {ℓ} : {X : Type ℓ} {x y z : X} (p : x ≡ y) (q : z ≡ y) → (p ∙ sym q) ∙ q ≡ p
+∙sym∙ p q = ∙_assoc p (sym q) q ∙ ap (λ s. p ∙ s) (sym_∙ q) ∙ ∙_refl p
+
+mod _ {κ} {A : Type κ} (a₀ : A) {B : Type κ} (b₀ : B) {C : Type κ} (c₀ : C) where
+  -- If F factors through δ_k and f through δ₁, then f ∘ F factors through δ_{k+1}.
+  pub dec-comp : (k : ℕ) (F : A → B) (f : B → C)
+      → Dec a₀ b₀ k F
+      → Dec b₀ c₀ (suc zero) f
+      → Dec a₀ c₀ (suc k) λ a. f (F a)
+  unfolding diagL
+  dec-comp k F f dF df Z = (Ψ, spec)
+    where
+      d : (Map∗ C c₀ (ΩP Z)).0 → B → (Map∗ B b₀ (ΩP Z)).0
+      d φ b = fromL b₀ Z λ i. ((df Z).0 φ i).0 b
+
+      ρ : (Map∗ C c₀ (ΩP Z)).0 → (Map∗ B b₀ (ΩP (M a₀ k Z))).0
+      ρ φ = (λ b. (dF Z).0 (d φ b) ∙ sym ((dF Z).0 (d φ b₀)), ∙_sym ((dF Z).0 (d φ b₀)))
+
+      Ψ : (Map∗ C c₀ (ΩP Z)).0 → Ω (M a₀ (suc k) Z)
+      Ψ φ = (dF (M a₀ k Z)).0 (ρ φ)
+
+      -- d φ b₀ vanishes, by the pointing of the loop (df Z).0 φ.
+      d-pt : (φ : (Map∗ C c₀ (ΩP Z)).0) (b : B) → (d φ b₀).0 b ≡ refl
+      d-pt φ b = λ j i. (((df Z).0 φ i).1 j).0 b
+
+      spec : (φ : (Map∗ C c₀ (ΩP Z)).0) (a : A) → φ.0 (f (F a)) ≡ diagL a₀ (suc k) Z (Ψ φ) a
+      spec φ a =
+          (df Z).1 φ (F a)
+          ∙ (dF Z).1 (d φ (F a)) a
+          ∙ ap (λ μ. diagL a₀ k Z μ a) (sym (∙sym∙ ((dF Z).0 (d φ (F a))) ((dF Z).0 (d φ b₀))))
+          ∙ diagL-∙ a₀ k Z ((ρ φ).0 (F a)) ((dF Z).0 (d φ b₀)) a
+          ∙ ap (λ s. diagL a₀ k Z ((ρ φ).0 (F a)) a ∙ s) (sym ((dF Z).1 (d φ b₀) a) ∙ d-pt φ (F a))
+          ∙ ∙_refl (diagL a₀ k Z ((ρ φ).0 (F a)) a)
+          ∙ ap (λ μ. diagL a₀ k Z μ a) ((dF (M a₀ k Z)).1 (ρ φ) a)
+
+-- Composites along runs of a diagram with pointed stages, each transition
+-- factoring through δ₁.
+-- The level reached after a run, starting from k.
+unfoldable pub lev : {t w : ℕ} → Run t w → ℕ → ℕ
+lev stay k = k
+lev (step b) k = lev b (suc k)
+
+mod _ {κ} (D : SeqDiagram {κ}) (pt : (n : ℕ) → D.obj n)
+    (dec1 : (n : ℕ) → Dec (pt n) (pt (suc n)) (suc zero) (D.map n)) (extra : ℕ → ℕ) where
+  pub dec-run : {m t w : ℕ} (b : Run t w) (k : ℕ) (F : D.obj m → D.obj t)
+      → Dec (pt m) (pt t) k F
+      → Dec (pt m) (pt w) (lev b k) λ x. act D extra b (F x)
+  unfolding lev act
+  dec-run stay k F dF = dF
+  dec-run {m = m} {t = t} (step b) k F dF =
+      dec-run b (suc k) (λ x. D.map t (F x))
+        (dec-comp (pt m) (pt t) (pt (suc t)) k F (D.map t) dF (dec1 t))
+
+-- Suspension and composites.
+mod _ {ℓ} {A : Type ℓ} where
+  Susp-map-id : (s : Susp A) → s ≡ Susp-map (λ a. a) s
+  unfolding Susp-map
+  Susp-map-id north = refl
+  Susp-map-id south = refl
+  Susp-map-id (merid a i) = refl
+
+mod _ {ℓ} {A B C : Type ℓ} (f : A → B) (g : B → C) where
+  Susp-map-comp : (s : Susp A) → Susp-map g (Susp-map f s) ≡ Susp-map (λ a. g (f a)) s
+  unfolding Susp-map
+  Susp-map-comp north = refl
+  Susp-map-comp south = refl
+  Susp-map-comp (merid a i) = refl
+
+mod _ {ℓ} (D : SeqDiagram {ℓ}) (extra : ℕ → ℕ) where
+  act-susp : {n t : ℕ} (a : Run n t) (s : Susp (D.obj n))
+      → act (SuspSeq D) extra a s ≡ Susp-map (act D extra a) s
+  unfolding act
+  act-susp stay s = Susp-map-id s
+  act-susp {n = n} (step a) s =
+      act-susp a (Susp-map (D.map n) s) ∙ Susp-map-comp (D.map n) (act D extra a) s
+
+-- A map whose composite with every pointed η : B → Ω S B is freely null is
+-- constant after suspension.
+mod _ {ℓ} {A B : Type ℓ} (b₀ : B) (F : A → B)
+    (e : (a : A) → (λ i. merid (F a) i) ∙ sym (λ i. merid b₀ i) ≡ refl) where
+  pub Susp-null : (s : Susp A) → Susp-map F s ≡ north
+  unfolding Susp-map
+  Susp-null north = refl
+  Susp-null south = sym λ i. merid b₀ i
+  Susp-null (merid a i) =
+      over_path (λ i'. merid (F a) i') refl (sym λ i'. merid b₀ i') (sym (e a)) i
+
+-- The blocks of sst.Base.Blocks (there private).
+abbrev pub target : (ℕ → ℕ) → ℕ → ℕ
+target extra n = end (suc n) (extra n)
+
+abbrev pub block : (extra : ℕ → ℕ) (n : ℕ) → Run n (target extra n)
+block extra n = step (steps (suc n) (extra n))
+
+-- Null diagonals on the stages contract colim S D.
+mod _ {κ} (D : SeqDiagram {κ}) (pt : (n : ℕ) → D.obj n)
+    (dec1 : (n : ℕ) → Dec (pt n) (pt (suc n)) (suc zero) (D.map n)) (extra : ℕ → ℕ)
+    (null : (n : ℕ) (Z : Ptd {κ}) (l : Ω (M (pt n) (lev (block extra n) zero) Z)) (x : D.obj n)
+      → diagL (pt n) (lev (block extra n) zero) Z l x ≡ refl) where
+  dec-block : (n : ℕ)
+      → Dec (pt n) (pt (target extra n)) (lev (block extra n) zero) (act D extra (block extra n))
+  unfolding act
+  dec-block n = dec-run D pt dec1 extra (block extra n) zero (λ x. x) (dec-id (pt n))
+
+  abbrev η : (n : ℕ) → (Map∗ (D.obj n) (pt n) (ΩP (Susp (D.obj n), north))).0
+  η n = (λ b. (λ i. merid b i) ∙ sym λ i. merid (pt n) i, ∙_sym λ i. merid (pt n) i)
+
+  block-null : (n : ℕ) (x : D.obj n)
+      → (λ i. merid (act D extra (block extra n) x) i) ∙ sym (λ i. merid (pt (target extra n)) i)
+        ≡ refl
+  block-null n x =
+      ((dec-block n) (Susp (D.obj (target extra n)), north)).1 (η (target extra n)) x
+      ∙ null n (Susp (D.obj (target extra n)), north)
+          (((dec-block n) (Susp (D.obj (target extra n)), north)).0 (η (target extra n))) x
+
+  pub dec-null→acyclic : IsAcyclic (SeqColim D)
+  dec-null→acyclic = colim-acyclic D (
+      null_blocks→contr (SuspSeq D) extra (λ n. north)
+        λ n s.
+          act-susp D extra (block extra n) s
+          ∙ Susp-null (pt (target extra n)) (act D extra (block extra n)) (block-null n) s)

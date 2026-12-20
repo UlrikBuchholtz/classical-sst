@@ -1,0 +1,167 @@
+-- sst.Tags.Order — increasing maps as lexicographic lists.
+-- `Lex m n` lists m of n vertices; taking the first vertex precedes every
+-- list omitting it. This gives an enumeration of tags that computes on
+-- literals.
+
+from sst.Tags.Columns use Tag, edge03
+from sst.Tags.Enumeration use Enumeration, along, enumerating, finite-sum
+from sst.Tags.Fin use Fin, Increasing, first, inc-prop, next, ◌≺◌
+from sst.Tags.Sections use projections, sections
+from std.Bool use Bool, false, false≢true, true
+from std.Equiv use Iso, comp_iso
+from std.HLevel use Σ_prop_path
+from std.Logic use inl, inr, ◌⊎◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Here m and n are cardinalities. There is exactly one empty list, even if
+-- the ambient list still contains vertices.
+pub data Lex : ℕ → ℕ → Type 0 where
+  done : {n : ℕ} → Lex zero n
+  take : {m n : ℕ} → Lex m n → Lex (suc m) (suc n)
+  skip : {m n : ℕ} → Lex (suc m) n → Lex (suc m) (suc n)
+
+abbrev pub point : {m n : ℕ} → Lex m n → Fin m → Fin n
+point done i = elim i [ ]
+point (take l) first = first
+point (take l) (next i) = next (point l i)
+point (skip l) i = next (point l i)
+
+pub strict : {m n : ℕ} (l : Lex m n) → Increasing (point l)
+strict done i j p = elim i [ ]
+strict (take l) first first p = absurd (false≢true p)
+strict (take l) first (next j) p = refl
+strict (take l) (next i) first p = absurd (false≢true p)
+strict (take l) (next i) (next j) p = strict l i j p
+strict (skip l) i j p = strict l i j p
+
+is-first : {n : ℕ} → Fin n → Bool
+is-first first = true
+is-first (next i) = false
+
+first≢next : {n : ℕ} {i : Fin n} → first ≡ next i → ⊥
+unfolding is-first
+first≢next p = false≢true (sym (ap is-first p))
+
+peel : {n : ℕ} → Fin n → Fin (suc n) → Fin n
+peel d first = d
+peel d (next i) = i
+
+pub cancel-next : {n : ℕ} {x y : Fin n} → next x ≡ next y → x ≡ y
+unfolding peel
+cancel-next {x = x} p = ap (peel x) p
+
+pub unique : {m n : ℕ} (l r : Lex m n) → ((i : Fin m) → point l i ≡ point r i) → l ≡ r
+unique done done h = refl
+unique (take l) (take r) h = ap take (unique l r λ i. cancel-next (h (next i)))
+unique (take l) (skip r) h = absurd (first≢next (h first))
+unique (skip l) (take r) h = absurd (first≢next (sym (h first)))
+unique (skip l) (skip r) h = ap skip (unique l r λ i. cancel-next (h i))
+
+abbrev Above : {n : ℕ} → Fin (suc n) → Type 0
+Above {n} y = (v : Fin n) × (next v ≡ y)
+
+later : {n : ℕ} (x y : Fin (suc n)) → (x ≺ y) ≡ true → Above y
+later first first p = absurd (false≢true p)
+later (next x) first p = absurd (false≢true p)
+later x (next y) p = (y, refl)
+
+lower : {m n : ℕ} (f : Fin m → Fin (suc n)) (a : (i : Fin m) → Above (f i))
+    → Increasing f
+    → Increasing λ i. (a i).0
+lower f a inc i j p = ap (λ x. x ≺ next (a j).0) (a i).1 ∙ ap (λ y. f i ≺ y) (a j).1 ∙ inc i j p
+
+tail+ : {m n : ℕ} (f : Fin (suc m) → Fin (suc n)) → Increasing f → (j : Fin m) → Above (f (next j))
+tail+ f inc j = later (f first) (f (next j)) (inc first (next j) refl)
+
+all+ : {m n : ℕ} (f : Fin (suc m) → Fin (suc n))
+    → Increasing f
+    → Above (f first)
+    → (i : Fin (suc m)) → Above (f i)
+all+ f inc a first = a
+all+ f inc a (next i) = tail+ f inc i
+
+abbrev Cover : (m n : ℕ) → (Fin m → Fin n) → Type 0
+Cover m n f = (l : Lex m n) × ((i : Fin m) → point l i ≡ f i)
+
+cover-at : {m n : ℕ} (f : Fin (suc m) → Fin (suc n)) (inc : Increasing f)
+    → ((g : Fin m → Fin n) → Increasing g → Cover m n g)
+    → ((g : Fin (suc m) → Fin n) → Increasing g → Cover (suc m) n g)
+    → (k : Fin (suc n)) → f first ≡ k
+    → Cover (suc m) (suc n) f
+cover-at {m} {n} f inc rec₀ rec₁ first q = (take rest.0, at)
+  where
+    rest : Cover m n λ j. (tail+ f inc j).0
+    rest =
+        rec₀ (λ j. (tail+ f inc j).0)
+          (lower (λ j. f (next j)) (tail+ f inc) λ i j. inc (next i) (next j))
+
+    at : (i : Fin (suc m)) → point (take rest.0) i ≡ f i
+    at first = sym q
+    at (next j) = ap next (rest.1 j) ∙ (tail+ f inc j).1
+cover-at {m} {n} f inc rec₀ rec₁ (next k) q =
+    (skip rest.0, λ i. ap next (rest.1 i) ∙ (all+ f inc (k, sym q) i).1)
+  where
+    rest : Cover (suc m) n λ i. (all+ f inc (k, sym q) i).0
+    rest = rec₁ (λ i. (all+ f inc (k, sym q) i).0) (lower f (all+ f inc (k, sym q)) inc)
+
+pub cover :
+    (m n : ℕ) (f : Fin m → Fin n) → Increasing f → (l : Lex m n) × ((i : Fin m) → point l i ≡ f i)
+cover zero n f inc = (done, λ i. elim i [ ])
+cover (suc m) zero f inc = elim (f first) [ ]
+cover (suc m) (suc n) f inc = cover-at f inc (cover m n) (cover (suc m) n) (f first) refl
+
+abbrev pub branches : {m n : ℕ} → Iso (Lex m n ⊎ Lex (suc m) n) (Lex (suc m) (suc n))
+branches = record {
+  fun = elim [ inl l ↦ take l | inr r ↦ skip r ];
+  inv = elim [ take l ↦ inl l | skip r ↦ inr r ];
+  rinv = elim [ take l ↦ refl | skip r ↦ refl ];
+  linv = elim [ inl l ↦ refl | inr r ↦ refl ];
+}
+
+-- Taking the first vertex precedes every list omitting it.
+abbrev pub enumerate : (m n : ℕ) → Enumeration (Lex m n)
+enumerate zero n = (suc zero,
+    record {
+      fun = λ i. done;
+      inv = λ l. first;
+      rinv = elim [ done ↦ refl ];
+      linv = elim [ first ↦ refl | next i ↦ elim i [ ] ];
+    })
+enumerate (suc m) zero = (zero,
+    record { fun = λ i. elim i [ ]; inv = elim [ ]; rinv = elim [ ]; linv = λ i. elim i [ ] })
+enumerate (suc m) (suc n) = along (finite-sum (enumerate m n) (enumerate (suc m) n)) branches
+
+unfoldable pub lists : (m n : ℕ) → Iso (Lex m n) ((f : Fin m → Fin n) × Increasing f)
+lists m n = record {
+  fun = λ l. (point l, strict l);
+  inv = λ z. (cover m n z.0 z.1).0;
+  rinv = λ z. Σ_prop_path (λ f. inc-prop f) λ k i. (cover m n z.0 z.1).1 i k;
+  linv = λ l. unique _ l (cover m n (point l) (strict l)).1;
+}
+
+unfoldable pub tags : (p t : ℕ) → Enumeration (Tag p t)
+tags p t = along (enumerate (suc p) (suc t)) (comp_iso (lists (suc p) (suc t)) (projections p t))
+
+abbrev pub evaluate {ℓ} : (p t : ℕ) (D : Tag p t → Type ℓ)
+    → Iso ((l : Tag p t) → D l) ((j : Fin (tags p t).0) → D ((tags p t).1.fun j))
+evaluate p t D = sections (tags p t).1 D
+
+-- A singleton selects its vertex and has a unique empty tail.
+pub singleton : unfold enumerating in (enumerate 1 3).1.fun (next first) ≡ skip (take done)
+unfolding enumerating
+singleton = refl
+
+pub too-many : (tags 2 1).0 ≡ 0
+unfolding tags enumerating
+too-many = refl
+
+pub third {ℓ} : (D : Tag 1 3 → Type ℓ) (y : (l : Tag 1 3) → D l)
+    → unfold tags lists enumerating in (evaluate 1 3 D).fun y (next (next first)) ≡ y edge03
+unfolding tags lists enumerating
+third D y = refl
+
+pub fourth :
+    unfold enumerating in (enumerate 2 4).1.fun (next (next (next first))) ≡ skip (take (take done))
+unfolding enumerating
+fourth = refl

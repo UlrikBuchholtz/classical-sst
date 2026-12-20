@@ -1,0 +1,22 @@
+-- sst.Placement — supplies of names and the recursive construction.
+
+-- Supplies, placements, adequacy, and adequacy from acyclicity.
+pub mod Supply
+-- Closure of adequacy under retracts and Σ.
+pub mod Adequacy
+-- The move contraction, independent of masks.
+pub mod Move
+-- Masks, banks, systems of names, the fixed move and the recursion state.
+pub mod State
+-- The vertex bank and the starting state from a supply.
+pub mod Vertex
+-- Path lemmas for the renewal step.
+pub mod Paths
+-- The renewal step: grades, their shift, and the next state.
+pub mod Step
+-- Certified composition at retained targets and its projection.
+pub mod Projection
+-- The run of renewal steps, its program, and the Columns grades.
+pub mod Iteration
+-- Restriction to selected rows and comparison across display steps.
+pub mod Refinement

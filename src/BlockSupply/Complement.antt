@@ -1,0 +1,291 @@
+-- sst.BlockSupply.Complement — the complement R(A, a) of the image of a
+-- list of names a : J → |A| in a labelled set, with inherited labels.
+-- The labelled equivalences for deletion and insertion cover the empty
+-- list, a list split in two (exclude the first name, then the remaining
+-- names), the splitting σ : R(A, a) ⊕ J_y ≃ A, deleting an
+-- inserted summand, the square R(A, a) ⊕ B ≃ R(A ⊕ B, inl ∘ a), and deleting
+-- one name from ℕ·d. All label paths are reflexive except those of σ on J,
+-- which are the pins.
+
+from sst.Base.Finite use Injective, ◌↪◌
+from sst.Lab.Paths use Injective-prop, Lab, LabEquiv, car, car_set, inj_comp, lab, mark_act, mk_lab
+from sst.Lab.Sum use ℕ·, ◌⊕◌
+from std.Equiv use Fiber, iso_to_equiv
+from std.HLevel use prop→set, ¬_prop, Σ_prop_path, Σ_set
+from std.Logic use Lift, inl, inr, ◌⊎◌
+from std.Nat use suc, suc-ne-zero, suc_inj, zero, ℕ
+from std.Path use ap, refl, sym, ∙_refl, ◌≡◌
+from std.Sum use inl-injective, inl-ne-inr, inr-ne-inl
+
+mod _ {ℓ} {X : Type ℓ} where
+  -- R(A, a): the names of A outside the image of a.
+  abbrev pub R : (A : Lab X) {J : Type 0} → (J → car A) → Lab X
+  R A a =
+      mk_lab ((u : car A) × ¬ (Fiber a u)) (Σ_set (car_set A) λ u. prop→set ¬_prop) λ v. lab A v.0
+
+  -- Points of R(A, a) are equal when their names are.
+  pub R-path : (A : Lab X) {J : Type 0} (a : J → car A) {v w : car (R A a)} → v.0 ≡ w.0 → v ≡ w
+  R-path A a = Σ_prop_path λ u. ¬_prop
+
+  -- J_y: the finite set J, lifted to U, labelled by y.
+  abbrev pub lab_of : {J : Type 0} → IsSet J → (J → X) → Lab X
+  lab_of {J = J} sJ y =
+      mk_lab (Lift {0, ℓ} J)
+        (λ l l' p q i j. record {
+          lower = sJ l.lower l'.lower (λ k. (p k).lower) (λ k. (q k).lower) i j;
+        })
+        λ l. y l.lower
+
+  abbrev pub lift : {J : Type 0} → J → Lift {0, ℓ} J
+  lift j = record { lower = j }
+
+  -- ── The empty list
+
+  pub R-empty : (A : Lab X) (a : ⊥ → car A) → LabEquiv A (R A a)
+  R-empty A a =
+      (iso_to_equiv record {
+        fun = λ u. (u, λ f. elim f.0 [ ]);
+        inv = λ v. v.0;
+        rinv = λ v. R-path A a refl;
+        linv = λ u. refl;
+      },
+        λ u. refl)
+
+  -- ── A list split in two
+
+  mod _ (A : Lab X) {J₁ J₂ : Type 0} (a : J₁ ⊎ J₂ → car A) (inj : Injective a) where
+    abbrev a₁ : J₁ → car A
+    a₁ j = a (inl j)
+
+    -- The second part, as names of R(A, a₁).
+    abbrev pub rest : J₂ → car (R A a₁)
+    rest j = (a (inr j), λ f. inl-ne-inr (inj (inl f.0) (inr j) f.1))
+
+    pub rest-inj : Injective rest
+    rest-inj j j' p = inr-inj (inj (inr j) (inr j') (ap (λ v. v.0) p))
+      where
+        inr-inj : {x x' : J₂} → ◌≡◌ {A = J₁ ⊎ J₂} (inr x) (inr x') → x ≡ x'
+        inr-inj {x = x} p' = ap (λ w. elim w [ inl t ↦ x | inr z ↦ z ]) p'
+
+    back : (u : car A) (n₁ : ¬ (Fiber a₁ u)) → ¬ (Fiber rest (u, n₁)) → (x : J₁ ⊎ J₂) → a x ≡ u → ⊥
+    back u n₁ n₂ (inl j) p = n₁ (j, p)
+    back u n₁ n₂ (inr j) p = n₂ (j, R-path A a₁ p)
+
+    pub R-split : LabEquiv (R A a) (R (R A a₁) rest)
+    R-split =
+        (iso_to_equiv record {
+          fun = λ v. ((v.0, λ f. v.1 (inl f.0, f.1)), λ f. v.1 (inr f.0, ap (λ w. w.0) f.1));
+          inv = λ w. (w.0.0, λ f. back w.0.0 w.0.1 w.1 f.0 f.1);
+          rinv = λ w. R-path (R A a₁) rest (R-path A a₁ refl);
+          linv = λ v. R-path A a refl;
+        },
+          λ v. refl)
+
+  -- ── Deleting an inserted summand
+
+  mod _ (A : Lab X) {J : Type 0} (sJ : IsSet J) (y : J → X) where
+    abbrev K : Lab X
+    K = lab_of sJ y
+
+    abbrev pub ins : J → car (A ⊕ K)
+    ins j = inr (lift j)
+
+    del-fun : (w : car (A ⊕ K)) → ¬ (Fiber ins w) → car A
+    del-fun (inl u) n = u
+    del-fun (inr k) n = elim (n (k.lower, refl)) [ ]
+
+    del-linv : (w : car (A ⊕ K)) (n : ¬ (Fiber ins w))
+        → ◌≡◌ {A = car (R (A ⊕ K) ins)} (inl (del-fun w n), λ f. inr-ne-inl f.1) (w, n)
+    unfolding del-fun
+    del-linv (inl u) n = R-path (A ⊕ K) ins refl
+    del-linv (inr k) n = elim (n (k.lower, refl)) [ ]
+
+    del-lab : (w : car (A ⊕ K)) (n : ¬ (Fiber ins w)) → lab A (del-fun w n) ≡ lab (A ⊕ K) w
+    unfolding del-fun
+    del-lab (inl u) n = refl
+    del-lab (inr k) n = elim (n (k.lower, refl)) [ ]
+
+    pub R-inserted : LabEquiv (R (A ⊕ K) ins) A
+    unfolding del-fun
+    R-inserted =
+        (iso_to_equiv record {
+          fun = λ v. del-fun v.0 v.1;
+          inv = λ u. (inl u, λ f. inr-ne-inl f.1);
+          rinv = λ u. refl;
+          linv = λ v. del-linv v.0 v.1;
+        },
+          λ v. del-lab v.0 v.1)
+
+  -- ── The square R(A, a) ⊕ B ≃ R(A ⊕ B, inl ∘ a)
+
+  mod _ (A B : Lab X) {J : Type 0} (a : J → car A) where
+    abbrev ia : J → car (A ⊕ B)
+    ia j = inl (a j)
+
+    sq-fun : car (R A a ⊕ B) → car (R (A ⊕ B) ia)
+    sq-fun (inl v) = (inl v.0, λ f. v.1 (f.0, inl-injective (a f.0) v.0 f.1))
+    sq-fun (inr b) = (inr b, λ f. inl-ne-inr f.1)
+
+    sq-inv : (w : car (A ⊕ B)) → ¬ (Fiber ia w) → car (R A a ⊕ B)
+    sq-inv (inl u) n = inl (u, λ f. n (f.0, ap inl f.1))
+    sq-inv (inr b) n = inr b
+
+    sq-rinv : (w : car (A ⊕ B)) (n : ¬ (Fiber ia w)) → sq-fun (sq-inv w n) ≡ (w, n)
+    unfolding sq-fun sq-inv
+    sq-rinv (inl u) n = R-path (A ⊕ B) ia refl
+    sq-rinv (inr b) n = R-path (A ⊕ B) ia refl
+
+    sq-linv : (w : car (R A a ⊕ B)) → sq-inv (sq-fun w).0 (sq-fun w).1 ≡ w
+    unfolding sq-fun sq-inv
+    sq-linv (inl v) = ap inl (R-path A a refl)
+    sq-linv (inr b) = refl
+
+    sq-lab : (w : car (R A a ⊕ B)) → lab (R (A ⊕ B) ia) (sq-fun w) ≡ lab (R A a ⊕ B) w
+    unfolding sq-fun
+    sq-lab (inl v) = refl
+    sq-lab (inr b) = refl
+
+    pub R-sum : LabEquiv (R A a ⊕ B) (R (A ⊕ B) ia)
+    R-sum =
+        (iso_to_equiv record {
+          fun = sq-fun;
+          inv = λ w. sq-inv w.0 w.1;
+          rinv = λ w. sq-rinv w.0 w.1;
+          linv = sq-linv;
+        },
+          sq-lab)
+
+  -- ── The splitting σ : R(A, a) ⊕ J_y ≃ A
+
+  mod _ (A : Lab X) {J : Type 0} (sJ : IsSet J) (y : J → X) (a : J ↪ car A)
+      (p : (j : J) → lab A (a.0 j) ≡ y j) (dec : (u : car A) → Dec (Fiber a.0 u)) where
+    abbrev Jy : Lab X
+    Jy = lab_of sJ y
+
+    unfoldable pub σ-fun : car (R A a.0 ⊕ Jy) → car A
+    σ-fun (inl v) = v.0
+    σ-fun (inr l) = a.0 l.lower
+
+    σ-inv' : (u : car A) → Dec (Fiber a.0 u) → car (R A a.0 ⊕ Jy)
+    σ-inv' u (yes f) = inr (lift f.0)
+    σ-inv' u (no n) = inl (u, n)
+
+    σ-rinv' : (u : car A) (d : Dec (Fiber a.0 u)) → σ-fun (σ-inv' u d) ≡ u
+    unfolding σ-fun σ-inv'
+    σ-rinv' u (yes f) = f.1
+    σ-rinv' u (no n) = refl
+
+    σ-linv-l : (u : car A) (n : ¬ (Fiber a.0 u)) (d : Dec (Fiber a.0 u)) → σ-inv' u d ≡ inl (u, n)
+    unfolding σ-inv'
+    σ-linv-l u n (yes f) = elim (n f) [ ]
+    σ-linv-l u n (no n') = ap inl (R-path A a.0 refl)
+
+    σ-linv-r : (j : J) (d : Dec (Fiber a.0 (a.0 j))) → σ-inv' (a.0 j) d ≡ inr (lift j)
+    unfolding σ-inv'
+    σ-linv-r j (yes f) = λ i. inr (record { lower = a.1 f.0 j f.1 i })
+    σ-linv-r j (no n) = elim (n (j, refl)) [ ]
+
+    σ-linv : (w : car (R A a.0 ⊕ Jy)) → σ-inv' (σ-fun w) (dec (σ-fun w)) ≡ w
+    unfolding σ-fun
+    σ-linv (inl v) = σ-linv-l v.0 v.1 (dec v.0)
+    σ-linv (inr l) = σ-linv-r l.lower (dec (a.0 l.lower))
+
+    unfoldable pub σ-lab : (w : car (R A a.0 ⊕ Jy)) → lab A (σ-fun w) ≡ lab (R A a.0 ⊕ Jy) w
+    unfolding σ-fun
+    σ-lab (inl v) = refl
+    σ-lab (inr l) = p l.lower
+
+    pub σ : LabEquiv (R A a.0 ⊕ Jy) A
+    σ =
+        (iso_to_equiv record {
+          fun = σ-fun;
+          inv = λ u. σ-inv' u (dec u);
+          rinv = λ u. σ-rinv' u (dec u);
+          linv = σ-linv;
+        },
+          σ-lab)
+
+    -- Transport along σ takes the inserted names with reflexive pins to
+    -- (a, p): σ ∘ inr = a and the pins are p j ∙ refl.
+    pub σ-mark : (inj : Injective (ins (R A a.0) sJ y))
+        → mark_act y (R A a.0 ⊕ Jy) A σ ((ins (R A a.0) sJ y, inj), λ j. refl) ≡ (a, p)
+    unfolding σ-fun σ σ-lab mark_act
+    σ-mark inj = λ i.
+        (Σ_prop_path (λ f. Injective-prop f sJ)
+            {u = (λ j. a.0 j, inj_comp σ.0 (ins (R A a.0) sJ y, inj))} {v = a} refl i,
+          λ j. ∙_refl (p j) i)
+
+-- ── Deleting one name from ℕ·d
+
+-- skip k₀ enumerates ℕ without k₀; unskip k₀ is its inverse away from k₀.
+skip : ℕ → ℕ → ℕ
+skip zero k = suc k
+skip (suc k₀) zero = zero
+skip (suc k₀) (suc k) = suc (skip k₀ k)
+
+unskip : ℕ → ℕ → ℕ
+unskip zero zero = zero
+unskip zero (suc k) = k
+unskip (suc k₀) zero = zero
+unskip (suc k₀) (suc k) = suc (unskip k₀ k)
+
+skip-ne : (k₀ k : ℕ) → skip k₀ k ≡ k₀ → ⊥
+unfolding skip
+skip-ne zero k e = suc-ne-zero k e
+skip-ne (suc k₀) zero e = suc-ne-zero k₀ (sym e)
+skip-ne (suc k₀) (suc k) e = skip-ne k₀ k (suc_inj e)
+
+unskip-skip : (k₀ k : ℕ) → unskip k₀ (skip k₀ k) ≡ k
+unfolding skip unskip
+unskip-skip zero k = refl
+unskip-skip (suc k₀) zero = refl
+unskip-skip (suc k₀) (suc k) = ap suc (unskip-skip k₀ k)
+
+skip-unskip : (k₀ k : ℕ) → (k ≡ k₀ → ⊥) → skip k₀ (unskip k₀ k) ≡ k
+unfolding skip unskip
+skip-unskip zero zero n = elim (n refl) [ ]
+skip-unskip zero (suc k) n = refl
+skip-unskip (suc k₀) zero n = refl
+skip-unskip (suc k₀) (suc k) n = ap suc (skip-unskip k₀ k λ e. n (ap suc e))
+
+mod _ {ℓ} {X : Type ℓ} (d : Lab X) (dD : Discrete (car d)) (k₀ : ℕ) (u₀ : car d) where
+  abbrev N : Lab X
+  N = ℕ· d
+
+  abbrev pub w₀ : Unit {0} → car N
+  w₀ t = (k₀, u₀)
+
+  -- On the row u₀ skip k₀; elsewhere the identity.
+  f' : (k : ℕ) (u : car d) → Dec (u ≡ u₀) → ℕ
+  f' k u (yes e) = skip k₀ k
+  f' k u (no n) = k
+
+  f-ne : (k : ℕ) (u : car d) (c : Dec (u ≡ u₀)) → ¬ (Fiber w₀ (f' k u c, u))
+  unfolding f'
+  f-ne k u (yes e) f = skip-ne k₀ k (sym (ap (λ w. w.0) f.1))
+  f-ne k u (no n) f = n (sym (ap (λ w. w.1) f.1))
+
+  g' : (k : ℕ) (u : car d) → Dec (u ≡ u₀) → ℕ
+  g' k u (yes e) = unskip k₀ k
+  g' k u (no n) = k
+
+  gf : (k : ℕ) (u : car d) (c : Dec (u ≡ u₀)) → g' (f' k u c) u c ≡ k
+  unfolding f' g'
+  gf k u (yes e) = unskip-skip k₀ k
+  gf k u (no n) = refl
+
+  fg : (k : ℕ) (u : car d) (n : ¬ (Fiber w₀ (k, u))) (c : Dec (u ≡ u₀)) → f' (g' k u c) u c ≡ k
+  unfolding f' g'
+  fg k u n (yes e) = skip-unskip k₀ k λ e'. n (record {}, λ i. (sym e' i, sym e i))
+  fg k u n (no n') = refl
+
+  -- ℕ·d ≃ R(ℕ·d, (k₀, u₀)), all labels reflexive.
+  pub delete-one : LabEquiv N (R N w₀)
+  delete-one =
+      (iso_to_equiv record {
+        fun = λ w. ((f' w.0 w.1 (dD w.1 u₀), w.1), f-ne w.0 w.1 (dD w.1 u₀));
+        inv = λ v. (g' v.0.0 v.0.1 (dD v.0.1 u₀), v.0.1);
+        rinv = λ v. R-path N w₀ λ i. (fg v.0.0 v.0.1 v.1 (dD v.0.1 u₀) i, v.0.1);
+        linv = λ w i. (gf w.0 w.1 (dD w.1 u₀) i, w.1);
+      },
+        λ w. refl)

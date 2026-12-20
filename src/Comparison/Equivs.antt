@@ -1,0 +1,50 @@
+-- sst.Comparison.Equivs — small closure lemmas for equivalences, chosen so
+-- that their functions compute (all are `unfoldable`): transport along a
+-- path in the base, binary products, Σ over an equivalence of bases with
+-- fibrewise equivalences, and the passage
+-- from a family to the family pulled back along an inverse.
+
+from std.Equiv use comp_equiv, equiv_to_iso, iso_to_equiv, Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.Path use subst, subst-subst⁻¹, subst⁻¹, subst⁻¹-subst, sym, ◌≡◌
+
+-- Transport in a family, along a path of its base.
+unfoldable pub subst_equiv {ℓ ℓ'} : {A : Type ℓ} (E : A → Type ℓ') {a b : A} → a ≡ b → E a ≃ E b
+subst_equiv E p = iso_to_equiv record {
+  fun = subst E p;
+  inv = subst⁻¹ E p;
+  rinv = subst-subst⁻¹ E p;
+  linv = subst⁻¹-subst E p;
+}
+
+unfoldable pub ×_equiv {ℓ ℓ' κ κ'} :
+    {A : Type ℓ} {A' : Type ℓ'} {B : Type κ} {B' : Type κ'} → A ≃ A' → B ≃ B' → (A × B) ≃ (A' × B')
+×_equiv e f = iso_to_equiv record {
+  fun = λ u. (e.0 u.0, f.0 u.1);
+  inv = λ v. ((equiv_to_iso e).inv v.0, (equiv_to_iso f).inv v.1);
+  rinv = λ v i. ((equiv_to_iso e).rinv v.0 i, (equiv_to_iso f).rinv v.1 i);
+  linv = λ u i. ((equiv_to_iso e).linv u.0 i, (equiv_to_iso f).linv u.1 i);
+}
+
+-- Σ over equivalent bases, with fibres equivalent over the base map.
+unfoldable pub Σ_over {ℓ ℓ' κ κ'} :
+    {A : Type ℓ} {A' : Type ℓ'} {P : A → Type κ} (Q : A' → Type κ') (g : A ≃ A')
+    → ((a : A) → P a ≃ Q (g.0 a))
+    → ((a : A) × P a) ≃ ((a' : A') × Q a')
+Σ_over Q g h = comp_equiv (Σ_cong_equiv_snd h) (Σ_cong_equiv_fst Q g)
+
+-- A family over A, at a, is the family pulled back along the inverse of
+-- c : A ≃ B, at c a.
+unfoldable pub back {ℓ ℓ' κ} : {A : Type ℓ} {B : Type ℓ'} (c : A ≃ B) (E : A → Type κ) (a : A)
+    → E a ≃ E ((equiv_to_iso c).inv (c.0 a))
+back c E a = subst_equiv E (sym ((equiv_to_iso c).linv a))
+
+-- Π of fibrewise equivalences.
+unfoldable pub Π_equiv {ℓ κ κ'} : {A : Type ℓ} {P : A → Type κ} {Q : A → Type κ'}
+    → ((a : A) → P a ≃ Q a)
+    → ((a : A) → P a) ≃ ((a : A) → Q a)
+Π_equiv h = iso_to_equiv record {
+  fun = λ f a. (h a).0 (f a);
+  inv = λ g a. (equiv_to_iso (h a)).inv (g a);
+  rinv = λ g i a. (equiv_to_iso (h a)).rinv (g a) i;
+  linv = λ f i a. (equiv_to_iso (h a)).linv (f a) i;
+}

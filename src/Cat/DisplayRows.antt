@@ -1,0 +1,243 @@
+-- sst.Cat.DisplayRows — keep the vertical
+-- fibre path even when both endpoints are rows of higher types.
+from sst.Cat.Universe use pathp-contr
+from sst.Comparison.Equivs use subst_equiv, Π_equiv
+from sst.Placement.Paths use ap-∙
+from sst.Placement.Projection use C, at-base, drop-C
+from sst.Placement.State use Moves, State, moves-contr
+from sst.Placement.Step use Grades, Laws, assembled, masks, shift
+from sst.Placement.Supply use Operation
+from sst.Tags.Sections use sections
+from std.Equiv use
+    Fiber, IsContr, IsEquiv, comp_equiv, comp_iso, equiv_to_iso, inv_iso, iso_to_equiv, Π_contr, ◌≃◌
+from std.Nat use suc, zero, ℕ
+from std.Path use
+    PathP, ap, from_path_p, path_j, refl, subst, subst-∙, subst_refl, sym, sym_refl, to_path_p,
+    ∙_sym, ◌∙◌, ◌≡◌
+
+ap-sym {ℓ κ} :
+    {A : Type ℓ} {B : Type κ} (f : A → B) {x y : A} (p : x ≡ y) → ap f (sym p) ≡ sym (ap f p)
+ap-sym f p = path_j (λ y p. ap f (sym p) ≡ sym (ap f p)) (ap (ap f) sym_refl ∙ sym sym_refl) p
+
+pub project {ℓ κ} :
+    {A : Type ℓ} {B : Type κ} (f : A → B) {a b c d e : A} (p : b ≡ a) (q : b ≡ c) (u : c ≡ d)
+    (w : d ≡ e) {p' : f b ≡ f a} {u' : f c ≡ f d}
+    → ap f p ≡ p'
+    → ap f u ≡ u'
+    → ap f (sym p ∙ (q ∙ (u ∙ w))) ≡ sym p' ∙ (ap f q ∙ (u' ∙ ap f w))
+project f p q u w {p'} hp hu =
+    ap-∙ f (sym p) (q ∙ (u ∙ w))
+    ∙ ap (λ e. e ∙ ap f (q ∙ (u ∙ w))) (ap-sym f p ∙ ap sym hp)
+    ∙ ap (λ e. sym p' ∙ e)
+        (ap-∙ f q (u ∙ w) ∙ ap (λ e. ap f q ∙ e) (ap-∙ f u w ∙ ap (λ e. e ∙ ap f w) hu))
+
+-- A commutative square of masks. Its sides are vertical at source and
+-- target, s is the displayed face and t the corresponding base face.
+mod _ {ℓ} (G : Grades) (S : State {ℓ} (masks G)) where
+  abbrev pub W : {a m : ℕ} → G.T a m → S.bank.L a → Type ℓ
+  W v b = Fiber (S.bank.F v) b
+
+  abbrev pub res : {a m k d : ℕ} (v : G.T a m) (r : G.T k d) (s : G.T d m) (t : G.T k a)
+      → G.comp s r ≡ G.comp v t
+      → {b : S.bank.L a} → W v b
+      → W r (S.bank.F t b)
+  res v r s t h w = (S.bank.F s w.0,
+      sym (C G S s r w.0) ∙ (ap (λ l. S.bank.F l w.0) h ∙ (C G S v t w.0 ∙ ap (S.bank.F t) w.1)))
+
+  abbrev pub Slots : {m : ℕ} (E : S.bank.L zero → Type ℓ) → S.bank.L m → Type ℓ
+  Slots {m} E x = (l : G.T zero m) → E (S.bank.F l x)
+
+  abbrev pub centre : Moves (masks G) S.bank S.system
+  centre = (moves-contr (masks G) S.bank S.system S.adequate).0
+
+mod _ {ℓ} (G : Grades) (law : Laws G) (S : State {ℓ} (masks G)) (E : S.bank.L zero → Type ℓ)
+    (op : Operation {ℓ}) where
+  abbrev pub next : State {ℓ} (masks (shift G))
+  next = assembled G law S E op (centre G S)
+
+  abbrev pub drop : {a m : ℕ} (v : G.T (suc a) (suc m)) {b : next.bank.L a}
+      → unfold assembled in W (shift G) next v b → W G S v b.0
+  unfolding assembled
+  drop v z = (z.0.0, λ i. (z.1 i).0)
+
+  -- Forgetting a layer after restriction agrees with restricting the
+  -- projected point. The equality includes the path in the fibre.
+  unfoldable pub drop-res :
+      {a m k d : ℕ} (v : G.T (suc a) (suc m)) (r : G.T (suc k) (suc d)) (s : G.T (suc d) (suc m))
+      (t : G.T (suc k) (suc a)) (h : G.comp s r ≡ G.comp v t) {b : next.bank.L a}
+      (z : W (shift G) next v b)
+      → unfold assembled in drop r (res (shift G) next v r s t h z) ≡ res G S v r s t h (drop v z)
+  unfolding assembled
+  drop-res v r s t h z = λ i. (S.bank.F s z.0.0,
+      project (λ y. y.0) (C (shift G) next s r z.0) (ap (λ l. next.bank.F l z.0) h)
+        (C (shift G) next v t z.0) (ap (next.bank.F t) z.1)
+        (drop-C G law S E op (centre G S) s r z.0) (drop-C G law S E op (centre G S) v t z.0) i)
+
+  -- The transport for the run is the certified one, even for variable
+  -- grades. Its path only sees the row before this step.
+  pub read-slot : {d m : ℕ} (s : G.T (suc d) (suc m)) (l : G.T zero (suc d)) (x : next.bank.L m)
+      → unfold assembled in subst E (C G S s l x.0) (x.1 (G.comp s l)) ≡ (next.bank.F s x).1 l
+  unfolding assembled
+  read-slot s l x = ap (λ e. subst E e (x.1 (G.comp s l))) (sym (at-base G S s l x.0))
+
+  -- A.1. If composition with the vertical mask bijects the indices,
+  -- dropping the base slots is an equivalence with forward map drop.
+  mod _ {a m : ℕ} (v : G.T (suc a) (suc m)) (b : next.bank.L a) where
+    abbrev pub lift : (x : S.bank.L (suc m)) (y : Slots G S E x) → Slots G S E (S.bank.F v x)
+    unfolding assembled
+    lift x y = (next.bank.F v (x, y)).1
+
+    unfoldable pub drop-base :
+        IsEquiv (G.comp {k = zero} v) → unfold assembled in W (shift G) next v b ≃ W G S v b.0
+    unfolding assembled comp_iso subst_equiv Π_equiv
+    drop-base e = iso_to_equiv record {
+      fun = drop v;
+      inv = λ w. ((w.0, (unique w.0 w.1 b.1).0.0), λ i. (w.1 i, (unique w.0 w.1 b.1).0.1 i));
+      rinv = λ w. refl;
+      linv = λ z j. ((z.0.0, (agree z j).0), λ i. ((z.1 i).0, (agree z j).1 i));
+    }
+      where
+        unique :
+            (x : S.bank.L (suc m)) {c : S.bank.L (suc a)} (p : S.bank.F v x ≡ c) (u : Slots G S E c)
+            → IsContr ((y : Slots G S E x) × PathP (λ i. Slots G S E (p i)) (lift x y) u)
+        unique x p =
+            let D = λ (l : G.T zero (suc m)). E (S.bank.F l x) in
+            let f = iso_to_equiv (sections (equiv_to_iso (G.comp v, e)) D) in
+            path_j
+              (λ c q.
+                (u : Slots G S E c)
+                → IsContr ((y : Slots G S E x) × PathP (λ i. Slots G S E (q i)) (lift x y) u))
+              (comp_equiv f (
+                Π_equiv λ l.
+                  subst_equiv E
+                    ((centre G S).0 (record { m = suc m; d = suc a; s = v; l = l }, x)))).1
+              p
+
+        agree :
+            (z : W (shift G) next v b) → (unique z.0.0 (drop v z).1 b.1).0 ≡ (z.0.1, λ i. (z.1 i).1)
+        agree z = sym ((unique z.0.0 (drop v z).1 b.1).1 (z.0.1, λ i. (z.1 i).1))
+
+    -- At a display step the base gains no slots. Every tuple of
+    -- siblings is allowed; only the path over the empty product is lost.
+    unfoldable pub drop-display :
+        (G.T zero (suc a) → ⊥)
+        → unfold assembled in W (shift G) next v b ≃ ((w : W G S v b.0) × Slots G S E w.0)
+    unfolding assembled
+    drop-display empty = iso_to_equiv record {
+      fun = λ z. (drop v z, z.0.1);
+      inv = λ u. ((u.0.0, u.1), λ i. (u.0.1 i, (path u.0 u.1).0 i));
+      rinv = λ u. refl;
+      linv = λ z j. (z.0, λ i. ((z.1 i).0, sym ((path (drop v z) z.0.1).1 λ k. (z.1 k).1) j i));
+    }
+      where
+        path : (w : W G S v b.0) (y : Slots G S E w.0)
+            → IsContr (PathP (λ i. Slots G S E (w.1 i)) (lift w.0 y) b.1)
+        path w y =
+            pathp-contr (Slots G S E) (λ _. Π_contr λ l. absurd (empty l)) w.1 (lift w.0 y) b.1
+
+-- A.2. Read a relation on the displayed side of a square, then
+-- transport back across that side. Keep subst_refl explicit.
+undo {ℓ} : {A : Type ℓ} (E : A → Type ℓ) {x y : A} (p : x ≡ y) (u : E x)
+    → subst E (sym p) (subst E p u) ≡ u
+undo E p u = sym (subst-∙ E p (sym p) u) ∙ ap (λ e. subst E e u) (∙_sym p) ∙ subst_refl E u
+
+-- Changing the relation and the boundary element together.
+evaluate {ℓ} :
+    {A : Type ℓ} (E : A → Type ℓ) {x : A} (R : (y : A) → E y → x ≡ y → Type ℓ) (u : E x) {y : A}
+    (p : x ≡ y) {v : E y}
+    → subst E p u ≡ v
+    → R x u refl ≃ R y v p
+evaluate E {x} R u p {v} e =
+    path_j (λ y q. (v : E y) → subst E q u ≡ v → R x u refl ≃ R y v q)
+      (λ _ h. subst_equiv (λ t. R x t refl) (sym (subst_refl E u) ∙ h)) p v e
+
+mod _ {ℓ} (G : Grades) (law : Laws G) (S : State {ℓ} (masks G)) (E : S.bank.L zero → Type ℓ)
+    (op : Operation {ℓ}) where
+  abbrev N : State {ℓ} (masks (shift G))
+  N = next G law S E op
+
+  mod _ {a m : ℕ} (v : G.T (suc a) (suc m)) (r : G.T zero (suc zero)) (s : G.T (suc zero) (suc m))
+      (t : G.T zero (suc a)) (h : G.comp s r ≡ G.comp v t) (b : N.bank.L a)
+      (z : W (shift G) N v b) where
+    -- s is one display slot; t is its corresponding base slot. The
+    -- value z.0.1 is any lift of b.1 through the vertical product map.
+    abbrev pub boundary : unfold assembled in W G S r (S.bank.F t b.0)
+    unfolding assembled
+    boundary = res G S v r s t h (drop G law S E op v z)
+
+    pub relation-path : unfold assembled in subst E boundary.1 ((N.bank.F s z.0).1 r) ≡ b.1 t
+    unfolding assembled
+    relation-path =
+        let x = z.0.0 in
+        let p = C G S s r x in
+        let q = ap (λ l. S.bank.F l x) h in
+        let u = C G S v t x in
+        let w = ap (λ y. S.bank.F t y.0) z.1 in
+        let e = (N.bank.F s z.0).1 r in
+        let f = z.0.1 (G.comp v t) in
+        subst-∙ E (sym p) (q ∙ (u ∙ w)) e
+        ∙ ap (subst E (q ∙ (u ∙ w))) (
+            ap (subst E (sym p)) (sym (read-slot G law S E op s r z.0))
+            ∙ undo E p (z.0.1 (G.comp s r)))
+        ∙ subst-∙ E q (u ∙ w) (z.0.1 (G.comp s r))
+        ∙ ap (subst E (u ∙ w)) (from_path_p (λ i. E (q i)) λ i. z.0.1 (h i))
+        ∙ subst-∙ E u w f
+        ∙ ap (subst E w) (read-slot G law S E op v t z.0)
+        ∙ from_path_p (λ i. E (w i)) λ i. (z.1 i).1 t
+
+    pub one-slot : (R : (c : S.bank.L zero) → E c → W G S r c → Type ℓ)
+        → unfold assembled in
+          R (S.bank.F r (S.bank.F s z.0.0)) ((N.bank.F s z.0).1 r) (S.bank.F s z.0.0, refl)
+          ≃ R (S.bank.F t b.0) (b.1 t) boundary
+    unfolding assembled
+    one-slot R =
+        evaluate E (λ c e p. R c e (S.bank.F s z.0.0, p)) ((N.bank.F s z.0).1 r) boundary.1
+          relation-path
+
+-- A.3. Normalise one slot at each end (e.g. by one-slot). The
+-- resulting equivalence is a function of the OLD fibre point w.
+-- Neither a value in that slot nor any sibling is an argument.
+mod _ {ℓ} (G : Grades) (law : Laws G) (S : State {ℓ} (masks G)) (E : S.bank.L zero → Type ℓ)
+    (op : Operation {ℓ}) {a m k d : ℕ} (v : G.T (suc a) (suc m)) (r : G.T (suc k) (suc d))
+    (s : G.T (suc d) (suc m)) (t : G.T (suc k) (suc a)) (h : G.comp s r ≡ G.comp v t)
+    (l : G.T zero (suc d)) (b : (x : S.bank.L (suc a)) × Slots G S E x) where
+  abbrev pub Source : Type ℓ
+  Source = W G S v b.0
+
+  abbrev pub Target : Type ℓ
+  Target = W G S r (S.bank.F t b.0)
+
+  mod _ (P : Source → Type ℓ) (Q : Target → Type ℓ)
+      (in-slot : (w : Source) → E (S.bank.F (G.comp s l) w.0) ≃ P w)
+      (out-slot : (w : Target) → E (S.bank.F l w.0) ≃ Q w) where
+    unfoldable pub slot-map : (w : Source) → P w ≃ Q (res G S v r s t h w)
+    slot-map w =
+        comp_equiv (iso_to_equiv (inv_iso (equiv_to_iso (in-slot w))))
+          (comp_equiv (subst_equiv E (C G S s l w.0)) (out-slot (res G S v r s t h w)))
+
+    -- The left side actually restricts the whole fibre point, then
+    -- normalises. The right side uses just the old point and one slot.
+    -- During drop-res the display row stays fixed, so we can apply
+    -- out-slot throughout that path to the same raw slot.
+    pub slot-square :
+        unfold assembled in
+        (z : W (shift G) (next G law S E op) v b)
+        → let y = res (shift G) (next G law S E op) v r s t h z in
+          let w = drop G law S E op v z in
+          let u = drop G law S E op r y in
+          PathP
+            (λ i. Q (drop-res G law S E op v r s t h z i))
+            ((out-slot u).0 (y.0.1 l))
+            ((slot-map w).0 ((in-slot w).0 (z.0.1 (G.comp s l))))
+    unfolding assembled drop-res slot-map comp_iso subst_equiv
+    slot-square z =
+        let y = res (shift G) (next G law S E op) v r s t h z in
+        let w = drop G law S E op v z in
+        let f = res G S v r s t h w in
+        let p = drop-res G law S E op v r s t h z in
+        let x = z.0.1 (G.comp s l) in
+        to_path_p (λ i. Q (p i))
+          (from_path_p (λ i. Q (p i)) (λ i. (out-slot (p i)).0 (y.0.1 l))
+            ∙ ap (out-slot f).0 (
+                sym (read-slot G law S E op s l z.0)
+                ∙ ap (subst E (C G S s l w.0)) (sym ((equiv_to_iso (in-slot w)).linv x))))

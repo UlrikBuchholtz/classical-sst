@@ -1,0 +1,74 @@
+-- sst.BlockSupply.Acyclic — S(d) is acyclic by pattern (i) of the
+-- finite-join criterion
+-- with b(A, Z) = A ⊕ ℕ·Z ⊕ B, free homotopies b(A, *) ~ A ⊕ B and
+-- b(A, A) ~ b(*, A). Neither discreteness nor surjectivity of d enters. The
+-- criterion is taken as a module parameter (sst.Base.Criterion).
+
+from sst.Base.Acyclic use IsAcyclic
+from sst.Base.Connected use IsConnected
+from sst.Base.Criterion use FiniteJoinCriterion-i, Pattern-i, pt
+from sst.BlockSupply.Telescope use B, Bn, Bn-B, C, S, Tel
+from sst.Lab.Paths use Lab
+from sst.Lab.Sum use shift, ν, π, ℕ·, ⊕-assoc, ⊕-comm, ◌⊕◌
+from std.HLevel use Σ_prop_path
+from std.Logic use ∥∥₁_elim, ∥∥₁_map, ∥∥₁_prop
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} {X : Type ℓ} (d : Lab X) where
+  pub C-connected : (n : ℕ) → IsConnected (C d n)
+  C-connected n = (∣ (Bn d n, ∣ refl ∣₁) ∣₁,
+      λ A A'. ∥∥₁_elim A.1 ∥∥₁_prop λ p. ∥∥₁_map A'.1 λ q. Σ_prop_path (λ Z. ∥∥₁_prop) (sym p ∙ q))
+
+  -- ℕ·B_n ⊕ B ≡ B (fixed; no path B_n ≡ A is chosen).
+  K : (n : ℕ) → ℕ· (Bn d n) ⊕ B d ≡ B d
+  K n = ap (λ W. ℕ· W ⊕ B d) (Bn-B d n) ∙ ap (λ W. W ⊕ B d) (π d) ∙ ν d
+
+  -- B_n ⊕ B ≡ B.
+  K' : (n : ℕ) → Bn d n ⊕ B d ≡ B d
+  K' n = ap (λ W. W ⊕ B d) (Bn-B d n) ∙ ν d
+
+  absorb : (A : Lab X) (n : ℕ) → (A ⊕ ℕ· (Bn d n)) ⊕ B d ≡ A ⊕ B d
+  absorb A n = ⊕-assoc A (ℕ· (Bn d n)) (B d) ∙ ap (λ W. A ⊕ W) (K n)
+
+  -- b(A, Z) = A ⊕ ℕ·Z ⊕ B.
+  abbrev b : (n : ℕ) → C d n → C d n → C d (suc n)
+  b n A Z = ((A.0 ⊕ ℕ· Z.0) ⊕ B d,
+      ∥∥₁_elim A.1 ∥∥₁_prop
+        λ p. ∥∥₁_map Z.1 λ q. sym (absorb (Bn d n) n) ∙ λ i. (p i ⊕ ℕ· (q i)) ⊕ B d)
+
+  -- Both sides of b(A, A) ~ b(*, A) are ℕ·A ⊕ B.
+  right-side : (n : ℕ) (A : Lab X) → (Bn d n ⊕ ℕ· A) ⊕ B d ≡ ℕ· A ⊕ B d
+  right-side n A =
+      ap (λ W. W ⊕ B d) (⊕-comm (Bn d n) (ℕ· A))
+      ∙ ⊕-assoc (ℕ· A) (Bn d n) (B d)
+      ∙ ap (λ W. ℕ· A ⊕ W) (K' n)
+
+  abbrev x₀ : C d zero
+  x₀ = (B d, ∣ refl ∣₁)
+
+  -- The points m^n(x₀) agree with B_n.
+  pt-B : (n : ℕ) → (pt (Tel d) x₀ n).0 ≡ Bn d n
+  pt-B zero = refl
+  pt-B (suc n) = ap (λ W. W ⊕ B d) (pt-B n)
+
+  pattern : (n : ℕ) → Pattern-i (Tel d) x₀ n
+  pattern n = record {
+    B = b n;
+    B-pt =
+        Σ_prop_path (λ Z. ∥∥₁_prop)
+          (ap (λ W. (W ⊕ ℕ· W) ⊕ B d) (pt-B n)
+            ∙ absorb (Bn d n) n
+            ∙ ap (λ W. W ⊕ B d) (sym (pt-B n)));
+    l~m = λ A. Σ_prop_path (λ Z. ∥∥₁_prop) (ap (λ W. (A.0 ⊕ ℕ· W) ⊕ B d) (pt-B n) ∙ absorb A.0 n);
+    d~r = λ A.
+        Σ_prop_path (λ Z. ∥∥₁_prop)
+          (ap (λ W. W ⊕ B d) (shift A.0)
+            ∙ sym (right-side n A.0)
+            ∙ ap (λ W. (W ⊕ ℕ· A.0) ⊕ B d) (sym (pt-B n)));
+  }
+
+  pub S-acyclic : FiniteJoinCriterion-i {ℓ + 1} → IsAcyclic (S d)
+  S-acyclic crit = crit (Tel d) C-connected λ x. ∥∥₁_elim x.1 ∥∥₁_prop λ q.
+      subst (λ x'. ∥ ((n : ℕ) → Pattern-i (Tel d) x' n) ∥₁) (Σ_prop_path (λ Z. ∥∥₁_prop) q)
+        ∣ pattern ∣₁

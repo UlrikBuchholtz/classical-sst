@@ -1,0 +1,115 @@
+-- sst.Placement.State — masks, banks, systems of names, the fixed move and
+-- the recursion state.
+-- With U = Type ℓ: rows L m in U, parameters Θ in V = Type (ℓ + 1), and
+-- banks, systems and states in W = Type (ℓ + 2).
+
+from sst.Base.Finite use ◌↪◌
+from sst.Placement.Move use Move, Pl, cancel, move-contr
+from sst.Placement.Supply use AdequateAt
+from std.Equiv use IsContr
+from std.Path use PathP, ap, ◌∙◌, ◌≡◌
+
+-- Masks: indices with a base point o, composable masks T d m (from m down
+-- to d), and vertices P m acted on by masks. For Columns, T d m is
+-- Tag (σ d) (σ m) and P m is Tag zero (σ m). The vertex base can differ
+-- from the row base σ zero, so P is separate from T o. Both laws hold
+-- by reflexivity for Columns; the general interface takes paths.
+pub record Masks : Type 1 where
+  pub I : Type 0
+  pub o : I
+  pub T : I → I → Type 0
+  pub P : I → Type 0
+  pub comp : {k d m : I} → T d m → T k d → T k m
+  pub act : {d m : I} → T d m → P d → P m
+  pub assoc :
+      {n k d m : I} (s : T d m) (l : T k d) (t : T n k) → comp (comp s l) t ≡ comp s (comp l t)
+  pub act-assoc : {k d m : I} (s : T d m) (l : T k d) (t : P k) → act (comp s l) t ≡ act s (act l t)
+
+mod _ (𝕄 : Masks) where
+  -- A row: a restriction s from m to d, followed by l from d to the base.
+  pub record Row : Type 0 where
+    pub m : 𝕄.I
+    pub d : 𝕄.I
+    pub s : 𝕄.T d m
+    pub l : 𝕄.T 𝕄.o d
+
+  -- A bank: the rows of the current family with their restrictions. No laws:
+  -- the move supplies the composition paths.
+  pub record Bank {ℓ} : Type (ℓ + 1) where
+    pub L : 𝕄.I → Type ℓ
+    pub F : {d m : 𝕄.I} → 𝕄.T d m → L m → L d
+
+  mod _ {ℓ} (b : Bank {ℓ}) where
+    -- The composition path that a move chooses at row r and x : L (r.m).
+    abbrev pub Path : (r : Row) → b.L r.m → Type ℓ
+    Path r x = b.F (𝕄.comp r.s r.l) x ≡ b.F r.l (b.F r.s x)
+
+    -- A system of names over the bank: parameters, names
+    -- labelled by α, restriction f over F (ρ), composition on names (c), and
+    -- the coherence of c (tet), over assoc.
+    pub record System : Type (ℓ + 2) where
+      pub Θ : Type (ℓ + 1)
+      pub A : Θ → 𝕄.I → Type ℓ
+      pub α : (θ : Θ) {m : 𝕄.I} → A θ m → b.L m
+      pub f : (θ : Θ) {d m : 𝕄.I} → 𝕄.T d m → A θ m → A θ d
+      pub ρ : (θ : Θ) {d m : 𝕄.I} (s : 𝕄.T d m) (a : A θ m) → α θ (f θ s a) ≡ b.F s (α θ a)
+      pub c : (θ : Θ) {k d m : 𝕄.I} (s : 𝕄.T d m) (l : 𝕄.T k d) (a : A θ m)
+          → f θ (𝕄.comp s l) a ≡ f θ l (f θ s a)
+      pub tet : (θ : Θ) {n k d m : 𝕄.I} (s : 𝕄.T d m) (l : 𝕄.T k d) (t : 𝕄.T n k) (a : A θ m)
+          → PathP
+              (λ j. f θ (𝕄.assoc s l t j) a ≡ f θ t (f θ l (f θ s a)))
+              (c θ (𝕄.comp s l) t a ∙ ap (f θ t) (c θ s l a))
+              (c θ s (𝕄.comp l t) a ∙ c θ l t (f θ s a))
+
+    mod _ (n : System) where
+      -- A move at a name must agree with the composition path c of the system.
+      abbrev pub Cert : (r : Row) (θ : n.Θ) (a : n.A θ r.m) → Path r (n.α θ a) → Type ℓ
+      Cert r θ a q =
+          n.ρ θ (𝕄.comp r.s r.l) a ∙ q
+          ≡ ap (n.α θ) (n.c θ r.s r.l a) ∙ (n.ρ θ r.l (n.f θ r.s a) ∙ ap (b.F r.l) (n.ρ θ r.s a))
+
+      pub unique :
+          (r : Row) (θ : n.Θ) (a : n.A θ r.m) → IsContr ((q : Path r (n.α θ a)) × Cert r θ a q)
+      unique r θ a =
+          cancel (n.ρ θ (𝕄.comp r.s r.l) a)
+            (ap (n.α θ) (n.c θ r.s r.l a) ∙ (n.ρ θ r.l (n.f θ r.s a) ∙ ap (b.F r.l) (n.ρ θ r.s a)))
+
+      -- Placements of x : L m, and moves.
+      abbrev pub Placements : (m : 𝕄.I) → b.L m → Type (ℓ + 1)
+      Placements m x =
+          Pl {R = Row} (λ r. r.m) b.L (λ r. b.L 𝕄.o) (λ r x. b.F (𝕄.comp r.s r.l) x)
+            (λ r x. b.F r.l (b.F r.s x)) n.Θ n.A (λ θ m a. n.α θ a) Cert m x
+
+      abbrev pub Moves : Type (ℓ + 1)
+      Moves =
+          Move {R = Row} (λ r. r.m) b.L (λ r. b.L 𝕄.o) (λ r x. b.F (𝕄.comp r.s r.l) x)
+            (λ r x. b.F r.l (b.F r.s x)) n.Θ n.A (λ θ m a. n.α θ a) Cert
+
+      -- The move contraction.
+      pub moves-contr :
+          ((m : 𝕄.I) (x : b.L m) → AdequateAt {ℓ, ℓ + 1} (Placements m x)) → IsContr Moves
+      moves-contr ad =
+          move-contr {R = Row} (λ r. r.m) b.L (λ r. b.L 𝕄.o) (λ r x. b.F (𝕄.comp r.s r.l) x)
+            (λ r x. b.F r.l (b.F r.s x)) n.Θ n.A (λ θ m a. n.α θ a) Cert unique ad
+
+      -- The square of a move at a row.
+      pub square : (v : Moves) (θ : n.Θ) {d m : 𝕄.I} (s : 𝕄.T d m) (l : 𝕄.T 𝕄.o d) (a : n.A θ m)
+          → n.ρ θ (𝕄.comp s l) a ∙ v.0 (record { m = m; d = d; s = s; l = l }, n.α θ a)
+            ≡ ap (n.α θ) (n.c θ s l a) ∙ (n.ρ θ l (n.f θ s a) ∙ ap (b.F l) (n.ρ θ s a))
+      square v θ {d} {m} s l a = v.1 (record { m = m; d = d; s = s; l = l }) θ a
+
+      -- Vertices of names, needed after the minimal dimension changes.
+      pub record Vertices : Type (ℓ + 1) where
+        pub V : n.Θ → Type ℓ
+        pub setV : (θ : n.Θ) → IsSet (V θ)
+        pub list : (θ : n.Θ) (m : 𝕄.I) → n.A θ m → 𝕄.P m ↪ V θ
+        pub via : (θ : n.Θ) {d m : 𝕄.I} (s : 𝕄.T d m) (a : n.A θ m) (t : 𝕄.P d)
+            → (list θ d (n.f θ s a)).0 t ≡ (list θ m a).0 (𝕄.act s t)
+
+  -- The recursion state, in W.
+  pub record State {ℓ} : Type (ℓ + 2) where
+    pub bank : Bank {ℓ}
+    pub system : System bank
+    pub names : (θ : system.Θ) (m : 𝕄.I) → IsSet (system.A θ m)
+    pub vertices : Vertices bank system
+    pub adequate : (m : 𝕄.I) (x : bank.L m) → AdequateAt {ℓ, ℓ + 1} (Placements bank system m x)

@@ -1,0 +1,225 @@
+-- I₁ on actual matching rows, and the elimination of all pairs of
+-- adjacent cells at a fixed stage of the Columns run.
+
+from sst.Cat.HornTags use C, K, T, d₁, facets, gap, hit, in-key, in-tail, key, partition
+from sst.Cat.Level2 use Singl-contr, equiv-contr⁻
+from sst.Cat.NerveCore use proj-equiv
+from sst.Cat.Segal use d₀
+from sst.Cat.Simplices use Fn, L, R, SST, lawc, 𝔾c
+from sst.Cat.Splits use e01, e02, e12
+from sst.Comparison.Equivs use subst_equiv, ×_equiv, Π_equiv, Σ_over
+from sst.Placement.Iteration use columns_run, run
+from sst.Placement.State use moves-contr
+from sst.Placement.Step use advance, assembled, masks
+from sst.Placement.Supply use Operation
+from sst.Tags.Sections use apd
+from std.Equiv use
+    IsContr, IsEquiv, comp_equiv, comp_iso, equiv_to_iso, id_equiv, iso_to_equiv, Π_contr,
+    Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A family Y on split data e : A ≃ B × Z.
+mod _ {ℓ} {A B Z : Type ℓ} (e : A ≃ (B × Z)) (Y : A → Type ℓ) where
+  abbrev pub Fill : B → Z → Type ℓ
+  Fill b z = Y ((equiv_to_iso e).inv (b, z))
+
+  abbrev pub Unique : Type ℓ
+  Unique = (b : B) → IsContr ((z : Z) × Fill b z)
+
+  -- To prove I₁ one may calculate the top family on an arbitrary
+  -- matching row and its projections, avoiding the inverse of split.
+  pub unique-from : (D : B → Z → Type ℓ)
+      → ((a : A) → Y a ≃ D (e.0 a).0 (e.0 a).1)
+      → ((b : B) → IsContr ((z : Z) × D b z))
+      → Unique
+  unique-from D r c b =
+      equiv-contr⁻
+        (Σ_cong_equiv_snd λ z.
+          comp_equiv (r ((equiv_to_iso e).inv (b, z)))
+            (subst_equiv (λ w. D w.0 w.1) ((equiv_to_iso e).rinv (b, z))))
+        (c b)
+
+  pub recover : (a : A) (b : B) (z : Z) → (e.0 a).0 ≡ b → (e.0 a).1 ≡ z → Y a ≃ Fill b z
+  recover a b z p q =
+      subst_equiv Y (sym ((equiv_to_iso e).linv a) ∙ ap (equiv_to_iso e).inv λ i. (p i, q i))
+
+  pub forget : Unique → IsEquiv λ (u : (a : A) × Y a). (e.0 u.0).0
+  unfolding comp_iso Σ_over Σ_cong_equiv_fst Σ_cong_equiv_snd
+  forget h =
+      (comp_equiv (Σ_over {P = Y} (λ w. Fill w.0 w.1) e λ a. recover a _ _ refl refl) (
+        comp_equiv
+          (iso_to_equiv record {
+            fun = λ u. (u.0.0, (u.0.1, u.1));
+            inv = λ u. ((u.0, u.1.0), u.1.1);
+            linv = λ u. refl;
+            rinv = λ u. refl;
+          })
+          (λ u. u.0, proj-equiv h))).1
+
+-- Each i sees a fixed horn indexed by b and one missing value z i.
+-- Its reindexing v i is allowed to be any equivalence.
+pub pairs {ℓ} :
+    {I : Type 0} {A B : Type ℓ} {Z : I → Type ℓ} (e : A ≃ (B × ((i : I) → Z i)))
+    (Y : A → I → Type ℓ) {U V W : I → Type ℓ} (s : (i : I) → U i ≃ (V i × W i))
+    (D : (i : I) → U i → Type ℓ) (h : (i : I) → Unique (s i) (D i)) (b : B → (i : I) → V i)
+    (v : (i : I) → Z i ≃ W i)
+    → ((a : A) (i : I) → Y a i ≃ Fill (s i) (D i) (b (e.0 a).0 i) ((v i).0 ((e.0 a).1 i)))
+    → IsEquiv λ (u : (a : A) × ((i : I) → Y a i)). (e.0 u.0).0
+unfolding comp_iso Σ_over Σ_cong_equiv_fst Σ_cong_equiv_snd
+pairs {I = I} {A = A} {B = B} {Z = Z} e Y {W = W} s D h b v r =
+    (comp_equiv
+      (Σ_over {P = λ a. (i : I) → Y a i} (λ u. (i : I) → Q u.0 i ((v i).0 (u.1 i))) e
+        λ a. Π_equiv (r a))
+      (comp_equiv
+        (iso_to_equiv record {
+          fun = λ u. (u.0.0, λ i. (u.0.1 i, u.1 i));
+          inv = λ u. ((u.0, λ i. (u.1 i).0), λ i. (u.1 i).1);
+          linv = λ u. refl;
+          rinv = λ u. refl;
+        })
+        (λ u. u.0, proj-equiv c))).1
+  where
+    Q : B → (i : I) → W i → Type ℓ
+    Q k i = Fill (s i) (D i) (b k i)
+
+    c : (k : B) → IsContr ((i : I) → (z : Z i) × Q k i ((v i).0 z))
+    c k = Π_contr λ i. equiv-contr⁻ (Σ_cong_equiv_fst (Q k i) (v i)) (h i (b k i))
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  abbrev pub F : ℕ → Type (ℓ + 1)
+  F = Fn op (𝔾c op) (lawc op)
+
+  abbrev pub Row : (n : ℕ) → F n → ℕ → Type ℓ
+  Row = L op (𝔾c op) (lawc op)
+
+  abbrev pub res : (n : ℕ) (X : F n) {d m : ℕ} → T op n d m → Row n X m → Row n X d
+  res = R op (𝔾c op) (lawc op)
+
+  mod _ (n : ℕ) (X : F n) (E : Row n X zero → Type ℓ) where
+    abbrev pub slot : {m : ℕ} → Row n X m → T op n zero m → Type ℓ
+    slot x t = E (res n X t x)
+
+    abbrev pub All : {m : ℕ} → Row n X m → Type ℓ
+    All {m} x = (t : T op n zero m) → slot x t
+
+    abbrev pub Both : {m : ℕ} → Row n X (suc m) → Type ℓ
+    Both {m} x = (i : K n zero m) → slot x (key op n zero m i)
+
+    -- Facets other than d₁: those containing 01, and d₀.
+    abbrev pub Rest : Row n X 1 → Type ℓ
+    Rest x = Both x × slot x (d₀ op n zero)
+
+    abbrev pub split : (x : Row n X 1) → All x ≃ (Rest x × slot x (d₁ op n zero))
+    split x = (λ f. ((λ i. f (key op n zero zero i), f (d₀ op n zero)), f (d₁ op n zero)),
+        facets op n zero (slot x))
+
+    -- Restriction of a single slot is transport along the centre move.
+    abbrev pub via :
+        {d m : ℕ} (x : Row n X (suc m)) (s : T op n (suc d) (suc m)) (t : T op n zero (suc d))
+        → slot x (C op n s t) ≃ slot (res n X s x) t
+    via {d} {m} x s t =
+        let q = columns_run op n in
+        let a = q.at X in
+        subst_equiv E (
+          (moves-contr (masks q.grades) a.bank a.system a.adequate).0.0
+            (record { m = suc m; d = suc d; s = s; l = t }, x))
+
+    abbrev pub frame : {m : ℕ} → Row n X (suc m) → Type ℓ
+    frame {m} x = Both x × ((j : T op n zero m) → slot x (C op n (d₀ op n m) j))
+
+    abbrev pub cut : {m : ℕ} (x : Row n X (suc m))
+        → All x ≃ (frame x × ((i : K n 1 m) → slot x (gap op n zero m i)))
+    cut {m} x =
+        (λ f. ((λ j. f (key op n zero m j), λ j. f (C op n (d₀ op n m) j)),
+            λ i. f (gap op n zero m i)),
+          partition op n zero m (slot x))
+
+  -- I₁ at height n+2, on an arbitrary truncation.
+  abbrev pub Horn : (n : ℕ) → F (suc (suc n)) → Type ℓ
+  unfolding run advance assembled
+  Horn n X = (x : Row n X.0.0 1) → Unique (split n X.0.0 X.0.1 x) λ f. X.1 (x, f)
+
+  abbrev pub I₁ : SST op (𝔾c op) (lawc op) → Type ℓ
+  unfolding run
+  I₁ X = (n : ℕ) → Horn n (X.0 (suc (suc n)))
+
+  -- At height two a composition graph in literal edge coordinates
+  -- gives the required horn, with no truncation on the edge family.
+  pub triangles : (X : F 2)
+      → unfold run advance assembled in
+        (mul : (x : Row zero X.0.0 1)
+          → slot zero X.0.0 X.0.1 x e01
+          → slot zero X.0.0 X.0.1 x e12
+          → slot zero X.0.0 X.0.1 x e02)
+        → ((u : Row 1 X.0 zero) → X.1 u ≃ (mul u.0 (u.1 e01) (u.1 e12) ≡ u.1 e02))
+        → Horn zero X
+  unfolding run advance assembled d₀
+  triangles X mul r x =
+      unique-from (split zero X.0.0 X.0.1 x) (λ f. X.1 (x, f)) (λ b z. mul x (b.0 tt) b.1 ≡ z)
+        (λ f. r (x, f)) λ b. Singl-contr (mul x (b.0 tt) b.1)
+
+  mod _ (n m : ℕ) (X : F n) (E : Row n X zero → Type ℓ) (x : Row n X (suc m)) (i : K n 1 m) where
+    abbrev pub upper : T op n 1 (suc m)
+    upper = key op n 1 m i
+
+    abbrev pub lower : Row n X 1
+    lower = res n X upper x
+
+    -- The retained facets depend only on frame x.
+    abbrev pub fixed : frame n X E x → Rest n X E lower
+    fixed b =
+        (λ j.
+            let p = in-key op n zero m i j in
+            (via n X E x upper (key op n zero zero j)).0 (subst (slot n X E x) (sym p.1) (b.0 p.0)),
+          let p = in-tail op n zero m i in
+            (via n X E x upper (d₀ op n zero)).0 (subst (slot n X E x) (sym p.1) (b.1 p.0)))
+
+    -- And the omitted facet depends equivalently on gap i alone.
+    abbrev pub variable : slot n X E x (gap op n zero m i) ≃ slot n X E lower (d₁ op n zero)
+    variable =
+        comp_equiv (subst_equiv (slot n X E x) (sym (hit op n zero m i)))
+          (via n X E x upper (d₁ op n zero))
+
+    abbrev pub read : All n X E x → All n X E lower
+    read f t = (via n X E x upper t).0 (f (C op n upper t))
+
+    pub fixed-read :
+        (f : All n X E x) → ((split n X E lower).0 (read f)).0 ≡ fixed ((cut n X E x).0 f).0
+    fixed-read f = λ k.
+        (λ j.
+            (via n X E x upper (key op n zero zero j)).0
+              (sym (apd {D = slot n X E x} f (sym (in-key op n zero m i j).1)) k),
+          (via n X E x upper (d₀ op n zero)).0
+            (sym (apd {D = slot n X E x} f (sym (in-tail op n zero m i).1)) k))
+
+    pub variable-read :
+        (f : All n X E x) → ((split n X E lower).0 (read f)).1 ≡ variable.0 (f (gap op n zero m i))
+    unfolding comp_iso subst_equiv
+    variable-read f =
+        ap (via n X E x upper (d₁ op n zero)).0
+          (sym (apd {D = slot n X E x} f (sym (hit op n zero m i))))
+
+  -- Forget the upper cells containing 01 and their paired lower slots.
+  -- The tail values are returned in the coordinates of the tail row.
+  pub eliminate : (n m : ℕ) (X : F n) (E : Row n X zero → Type ℓ)
+      → unfold run advance assembled d₀ in
+        (D : Row (suc n) (X, E) zero → Type ℓ)
+        → Horn n ((X, E), D)
+        → (x : Row n X (suc (suc m)))
+        → IsEquiv {B = Both n X E x × All n X E (res n X (d₀ op n (suc m)) x)}
+            λ (u : (f : All n X E x) × Both (suc n) (X, E) D (x, f)).
+              (λ j. u.0 (key op n zero (suc m) j),
+                (res (suc n) (X, E) (d₀ op (suc n) m) (x, u.0)).1)
+  unfolding run advance assembled d₀ comp_iso subst_equiv ×_equiv Π_equiv
+  eliminate n m X E D h x =
+      (comp_equiv (_,
+          pairs (cut n X E x) (λ f i. D (lower n (suc m) X E x i, read n (suc m) X E x i f))
+            (λ i. split n X E (lower n (suc m) X E x i)) (λ i f. D (lower n (suc m) X E x i, f))
+            (λ i. h (lower n (suc m) X E x i)) (λ b i. fixed n (suc m) X E x i b)
+            (variable n (suc m) X E x)
+            λ f i.
+              recover (split n X E (lower n (suc m) X E x i)) (λ g. D (lower n (suc m) X E x i, g))
+                (read n (suc m) X E x i f) _ _ (fixed-read n (suc m) X E x i f)
+                (variable-read n (suc m) X E x i f))
+        (×_equiv (id_equiv (Both n X E x)) (Π_equiv (via n X E x (d₀ op n (suc m)))))).1

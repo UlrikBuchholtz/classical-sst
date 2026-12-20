@@ -1,0 +1,120 @@
+-- sst.Placement.Move — the move contraction, independent of masks.
+-- A move chooses, for every row r and input x, a path src r x ≡ tgt r x, with a
+-- certificate at every labelled input α θ m a. If each labelled input has a
+-- contractible type of certified paths and the placements Pl m x are adequate,
+-- the type of moves is contractible.
+
+from sst.Base.Acyclic use retract_contr
+from sst.Placement.Supply use AdequateAt
+from std.Equiv use Cosingl-contr, IsContr, Π_contr, Σ_contr
+from std.Path use
+    PathP, fun_ext, path_j, refl, refl_∙, subst, subst_refl, subst⁻¹, subst⁻¹_refl, ◌∙◌, ◌≡◌
+
+-- The paths out of a point over a line of types form a contractible type
+-- (std's cosingl_p_contr from the other end).
+pub singl_p_contr {ℓ} : (L : 𝕀 → Type ℓ) (a : L 0) → IsContr ((b : L 1) × PathP L a b)
+singl_p_contr L a = ((coe 0 1 (k. L k) a, λ i. coe 0 i (k. L k) a),
+    λ z j. (com 0 1 (k. L k) a [ j = 0 ↦ k. z.1 k | j = 1 ↦ k. coe 0 k (k'. L k') a ],
+      λ i. com 0 i (k. L k) a [ j = 0 ↦ k. z.1 k | j = 1 ↦ k. coe 0 k (k'. L k') a ]))
+
+-- The second component of a path in a Σ-type, transported back.
+pub Σ_path-snd⁻¹ {ℓ ℓ'} : {A : Type ℓ} {B : A → Type ℓ'} {s t : (a : A) × B a} (e : s ≡ t)
+    → subst⁻¹ B (λ i. (e i).0) t.1 ≡ s.1
+Σ_path-snd⁻¹ {B = B} {s = s} e =
+    path_j (λ t e. subst⁻¹ B (λ i. (e i).0) t.1 ≡ s.1) (subst⁻¹_refl B s.1) e
+
+-- With the prefix fixed, only the suffix and its equation vary.
+pub cancel {ℓ} :
+    {A : Type ℓ} {x y z : A} (p : x ≡ y) (t : x ≡ z) → IsContr ((q : y ≡ z) × (p ∙ q ≡ t))
+cancel {A = A} {x} {z = z} p t = path_j (λ y p. IsContr ((q : y ≡ z) × (p ∙ q ≡ t))) base p
+  where
+    base : IsContr ((q : x ≡ z) × (refl ∙ q ≡ t))
+    base =
+        subst⁻¹ (λ (B : x ≡ z → Type ℓ). IsContr ((q : x ≡ z) × B q))
+          (fun_ext λ q i. refl_∙ q i ≡ t) (Cosingl-contr t)
+
+-- If every point p of an adequate P gives a contractible type of paths q with a
+-- certificate D p q, then there is a contractible type of one path with all
+-- certificates.
+mod _ {κ μ ν} {P : Type μ} (ad : AdequateAt {κ, μ} P) {X : Type κ} {x y : X}
+    (D : P → x ≡ y → Type ν) (local : (p : P) → IsContr ((q : x ≡ y) × D p q)) where
+  pub common : IsContr ((q : x ≡ y) × ((p : P) → D p q))
+  common = retract_contr back out β (ad X x y λ p. (local p).0.0)
+    where
+      out :
+          ((q : x ≡ y) × (◌≡◌ {A = P → x ≡ y} (λ p. q) λ p. (local p).0.0))
+          → (q : x ≡ y) × ((p : P) → D p q)
+      out f = (f.0, λ p. subst⁻¹ (D p) (λ i. f.1 i p) (local p).0.1)
+
+      back :
+          ((q : x ≡ y) × ((p : P) → D p q))
+          → (q : x ≡ y) × (◌≡◌ {A = P → x ≡ y} (λ p. q) λ p. (local p).0.0)
+      back v = (v.0, λ i p. ((local p).1 (v.0, v.1 p) i).0)
+
+      β : (v : (q : x ≡ y) × ((p : P) → D p q)) → out (back v) ≡ v
+      β v = λ j. (v.0, λ p. Σ_path-snd⁻¹ ((local p).1 (v.0, v.1 p)) j)
+
+-- The data of a move. Rows r have a domain index
+-- dom r; the move compares src r x and tgt r x in K r for x : L (dom r).
+-- Names a : A θ m are labelled by α θ m a : L m.
+mod _ {ρ ρ' ℓ τ ν} {R : Type ρ} {M : Type ρ'} (dom : R → M) (L : M → Type ℓ) (K : R → Type ℓ)
+    (src tgt : (r : R) → L (dom r) → K r) (Θ : Type τ) (A : Θ → M → Type ℓ)
+    (α : (θ : Θ) (m : M) → A θ m → L m)
+    (Cert : (r : R) (θ : Θ) (a : A θ (dom r))
+      → src r (α θ (dom r) a) ≡ tgt r (α θ (dom r) a)
+      → Type ν) where
+  abbrev pub Input : Type (ρ ⊔ ℓ)
+  Input = (r : R) × L (dom r)
+
+  abbrev pub Table : Type (ρ ⊔ ℓ)
+  Table = (z : Input) → src z.0 z.1 ≡ tgt z.0 z.1
+
+  -- Placements of x : L m: a parameter, a name, and its pin.
+  abbrev pub Pl : (m : M) → L m → Type (τ ⊔ ℓ)
+  Pl m x = (θ : Θ) × (a : A θ m) × (α θ m a ≡ x)
+
+  abbrev pub Move : Type (ρ ⊔ ℓ ⊔ τ ⊔ ν)
+  Move = (C : Table) × ((r : R) (θ : Θ) (a : A θ (dom r)) → Cert r θ a (C (r, α θ (dom r) a)))
+
+  -- A certificate at a pinned input: a path at the label, over the pin, with
+  -- a certificate. At refl the path over the pin is an ordinary path,
+  -- so a move pins without transport.
+  abbrev pub Pinned : (r : R) (x : L (dom r)) → Pl (dom r) x → src r x ≡ tgt r x → Type (ℓ ⊔ ν)
+  Pinned r x p q =
+      (q' : src r (α p.0 _ p.1) ≡ tgt r (α p.0 _ p.1)) × PathP (λ i. src r (p.2 i) ≡ tgt r (p.2 i))
+        q' q
+      × Cert r p.0 p.1 q'
+
+  abbrev pub Entry : Input → Type (ℓ ⊔ τ ⊔ ν)
+  Entry z = (q : src z.0 z.1 ≡ tgt z.0 z.1) × ((p : Pl (dom z.0) z.1) → Pinned z.0 z.1 p q)
+
+  pub expand : Move → (z : Input) → Entry z
+  expand v z = (v.0 z, λ p. (v.0 (z.0, α p.0 _ p.1), λ i. v.0 (z.0, p.2 i), v.1 z.0 p.0 p.1))
+
+  pub assemble : ((z : Input) → Entry z) → Move
+  assemble h = (λ z. (h z).0,
+      λ r θ a.
+        subst (Cert r θ a) ((h (r, α θ (dom r) a)).1 (θ, a, refl)).1
+          ((h (r, α θ (dom r) a)).1 (θ, a, refl)).2)
+
+  pub assemble-expand : (v : Move) → assemble (expand v) ≡ v
+  unfolding assemble expand
+  assemble-expand v = λ j. (v.0, λ r θ a. subst_refl (Cert r θ a) (v.1 r θ a) j)
+
+  mod _
+      (unique : (r : R) (θ : Θ) (a : A θ (dom r))
+        → IsContr ((q : src r (α θ (dom r) a) ≡ tgt r (α θ (dom r) a)) × Cert r θ a q)) where
+    -- Each placement determines a contractible type of certified paths.
+    pub local : (r : R) (x : L (dom r)) (p : Pl (dom r) x)
+        → IsContr ((q : src r x ≡ tgt r x) × Pinned r x p q)
+    local r x p =
+        retract_contr
+          (λ (w : (q : src r x ≡ tgt r x) × Pinned r x p q). ((w.1.0, w.1.2), (w.0, w.1.1)))
+          (λ w. (w.1.0, (w.0.0, w.1.1, w.0.1))) (λ w. refl)
+          (Σ_contr (unique r p.0 p.1) λ w. singl_p_contr (λ i. src r (p.2 i) ≡ tgt r (p.2 i)) w.0)
+
+    -- The move contraction.
+    pub move-contr : ((m : M) (x : L m) → AdequateAt {ℓ, τ ⊔ ℓ} (Pl m x)) → IsContr Move
+    move-contr ad =
+        retract_contr expand assemble assemble-expand
+          (Π_contr λ z. common (ad (dom z.0) z.1) (Pinned z.0 z.1) (local z.0 z.1))

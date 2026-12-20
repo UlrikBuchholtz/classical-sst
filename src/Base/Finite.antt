@@ -1,0 +1,42 @@
+-- sst.Base.Finite — finite types (merely equivalent to some Fin n) and
+-- injections. The placement types of the construction quantify over finite J
+-- and injective vertex lists J ↪ N into sets of names.
+
+from std.Equiv use Iso, equiv_to_iso, ◌≃◌
+from std.HLevel use hedberg, Π_prop
+from std.HProp use IsSet-prop
+from std.Logic use Dec-prop, ∥∥₁_elim
+from std.Nat use Fin, Fin-discrete, ℕ
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Finite {ℓ} : Type ℓ → Type ℓ
+Finite J = ∥ ((n : ℕ) × (Fin n ≃ J)) ∥₁
+
+abbrev pub Injective {ℓ ℓ'} : {A : Type ℓ} {B : Type ℓ'} → (A → B) → Type (ℓ ⊔ ℓ')
+Injective {A = A} f = (x y : A) → f x ≡ f y → x ≡ y
+
+-- Injections. Into a set they are the embeddings.
+infix 0 ◌↪◌
+abbrev pub ◌↪◌ {ℓ ℓ'} : Type ℓ → Type ℓ' → Type (ℓ ⊔ ℓ')
+A ↪ B = (f : A → B) × Injective f
+
+-- Decidable equality carries over along an isomorphism.
+pub Discrete-iso {ℓ ℓ'} : {A : Type ℓ} {B : Type ℓ'} → Iso A B → Discrete A → Discrete B
+Discrete-iso e dA b b' = by_cases (dA (e.inv b) (e.inv b'))
+  where
+    by_cases : Dec (e.inv b ≡ e.inv b') → Dec (b ≡ b')
+    by_cases (yes p) = yes (sym (e.rinv b) ∙ ap e.fun p ∙ e.rinv b')
+    by_cases (no n) = no λ q. n (ap e.inv q)
+
+-- In a set, decidable equality is a proposition.
+pub Discrete-prop {ℓ} : {A : Type ℓ} → IsSet A → IsProp (Discrete A)
+Discrete-prop sA = Π_prop λ x. Π_prop λ y. Dec-prop (sA x y)
+
+pub Finite→set {ℓ} : {J : Type ℓ} → Finite J → IsSet J
+Finite→set f =
+    ∥∥₁_elim f IsSet-prop λ e. hedberg (Discrete-iso (equiv_to_iso e.1) (Fin-discrete e.0))
+
+pub Finite→discrete {ℓ} : {J : Type ℓ} → Finite J → Discrete J
+Finite→discrete f =
+    ∥∥₁_elim f (Discrete-prop (Finite→set f))
+      λ e. Discrete-iso (equiv_to_iso e.1) (Fin-discrete e.0)

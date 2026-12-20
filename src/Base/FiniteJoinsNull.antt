@@ -1,0 +1,131 @@
+-- sst.Base.FiniteJoinsNull — curried reduced maps and the nullity of the
+-- iterated reduced diagonal on J_r.
+--
+-- We work with maps out of smash products. A pointed map T_k(A) → ΩZ
+-- out of the iterated smash T_{k+1} = T_k ∧ T_k
+-- is represented as a loop in the curried pointed mapping type
+--   M_0(A, Z) = Map∗(A, Z),   M_{k+1}(A, Z) = M_k(A, M_k(A, Z)),
+-- and its composite with δ_k (δ_{k+1} = (δ_k ∧ δ_k) Δ) as `diagL k`:
+-- a loop in M_{k+1}(A, Z) is evaluated on the diagonal twice. In cubical type
+-- theory Ω Map∗(A, Z) and Map∗(A, Ω Z) agree up to η, so that `diagL 0 Z l a`
+-- is the loop λ i. (l i).0 a.
+--
+-- `null` is "δ_r on J_r(X) is null": every such loop vanishes on the diagonal
+-- at every point of J_r(X). It is proved for all maps j out of J_r(X) at once,
+-- so that the two insertions J_r → J_{r+1} need no functoriality of M_k. In
+-- the step, the two copies give null paths of the outer and the inner
+-- evaluation, and their join maps to the null paths of the composite; the
+-- glue is naturality, after correcting the inner null path at the base point.
+
+from sst.Base.ColimitFacts use ap-∙
+from sst.Base.Joins use E, J, J-pt, Join-rec, jglue, jinl, jinr, join-section, rfl
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, contract, path_j', refl, refl_∙, sym, ∙_sym, ◌∙◌, ◌≡◌
+
+-- Pointed types, loop spaces and pointed mapping types.
+abbrev pub Ptd {κ} : Type (κ + 1)
+Ptd = (A : Type κ) × A
+
+abbrev pub Ω {κ} : Ptd {κ} → Type κ
+Ω Z = Z.1 ≡ Z.1
+
+abbrev pub Map∗ {κ} : (A : Type κ) → A → Ptd {κ} → Ptd {κ}
+Map∗ A a₀ Z = ((f : A → Z.0) × (f a₀ ≡ Z.1), (λ _. Z.1, refl))
+
+mod _ {κ} {A : Type κ} (a₀ : A) where
+  -- Curried reduced maps out of the 2^k-fold smash power of A.
+  abbrev pub M : ℕ → Ptd {κ} → Ptd {κ}
+  M zero Z = Map∗ A a₀ Z
+  M (suc k) Z = M k (M k Z)
+
+  -- Evaluation on the iterated diagonal.
+  unfoldable pub diagL : (k : ℕ) (Z : Ptd {κ}) → Ω (M k Z) → A → Ω Z
+  diagL zero Z l a = λ i. (l i).0 a
+  diagL (suc k) Z l a = diagL k Z (diagL k (M k Z) l a) a
+
+  -- It preserves refl …
+  pub diagL-refl : (k : ℕ) (Z : Ptd {κ}) (a : A) → diagL k Z refl a ≡ refl
+  unfolding diagL
+  diagL-refl zero Z a = refl
+  diagL-refl (suc k) Z a = ap (λ μ. diagL k Z μ a) (diagL-refl k (M k Z) a) ∙ diagL-refl k Z a
+
+  -- … and composition.
+  pub diagL-∙ : (k : ℕ) (Z : Ptd {κ}) (μ ν : Ω (M k Z)) (a : A)
+      → diagL k Z (μ ∙ ν) a ≡ diagL k Z μ a ∙ diagL k Z ν a
+  unfolding diagL
+  diagL-∙ zero Z μ ν a = ap-∙ (λ (w : (M zero Z).0). w.0 a) μ ν
+  diagL-∙ (suc k) Z μ ν a =
+      ap (λ w. diagL k Z w a) (diagL-∙ k (M k Z) μ ν a)
+      ∙ diagL-∙ k Z (diagL k (M k Z) μ a) (diagL k (M k Z) ν a) a
+
+  -- At a point joined to the base point, evaluation of a loop of pointed maps is null.
+  pub ev-null : (Z : Ptd {κ}) (l : Ω (Map∗ A a₀ Z)) {a : A} → a ≡ a₀ → (λ i. (l i).0 a) ≡ refl
+  ev-null Z l w = path_j' (λ a w'. ◌≡◌ {A = Z.1 ≡ Z.1} (λ i. (l i).0 a) refl) (λ k i. (l i).1 k) w
+
+-- A free null homotopy N of D, corrected at u₀ to the pointing π of D, is
+-- natural along paths to u₀.
+pub correct {ℓ ℓ'} :
+    {U : Type ℓ} {V : Type ℓ'} {u₀ : U} {v₀ : V} (D : U → V) (N : (u : U) → D u ≡ v₀)
+    (π : D u₀ ≡ v₀) {u : U} (p : u ≡ u₀)
+    → ap D p ∙ π ≡ (N u ∙ sym (N u₀)) ∙ π
+correct {u₀ = u₀} D N π p =
+    path_j' (λ u p'. ap D p' ∙ π ≡ (N u ∙ sym (N u₀)) ∙ π)
+      (refl_∙ π ∙ sym (ap (λ s. s ∙ π) (∙_sym (N u₀)) ∙ refl_∙ π)) p
+
+mod _ {κ} {X : Type κ} (x₀ : X) where
+  -- δ_r is null on J_r(X), for every map out of J_r(X) that preserves the point.
+  abbrev pub NullAt : ℕ → Type (κ + 1)
+  NullAt r =
+      (A : Type κ) (a₀ : A) (j : J r X x₀ → A)
+      → j (J-pt r x₀) ≡ a₀
+      → (Z : Ptd {κ}) (l : Ω (M a₀ r Z)) (z : J r X x₀) → diagL a₀ r Z l (j z) ≡ refl
+
+  null-zero : NullAt zero
+  unfolding rfl diagL
+  null-zero A a₀ j c Z l z = ev-null a₀ Z l (ap j (sym (contract z.1)) ∙ c)
+
+  null-suc : (r : ℕ) → NullAt r → NullAt (suc r)
+  unfolding rfl diagL
+  null-suc r ih A a₀ j c Z l z =
+      Join-rec {T = T z.1} (out₁ z.1) (out₂ z.1) (glue' z.1) (join-section Q₁ Q₂ s₁ s₂ z.1)
+    where
+      Z' : Ptd {κ}
+      Z' = M a₀ r Z
+
+      at : E (suc r) (x₀ ≡ z.0) → A
+      at e = j (z.0, e)
+
+      T : E (suc r) (x₀ ≡ z.0) → Type κ
+      T e = diagL a₀ r Z (diagL a₀ r Z' l (at e)) (at e) ≡ refl
+
+      Q₁ : E (suc r) (x₀ ≡ z.0) → Type κ
+      Q₁ e = (l' : Ω (M a₀ r Z')) → diagL a₀ r Z' l' (at e) ≡ refl
+
+      Q₂ : E (suc r) (x₀ ≡ z.0) → Type κ
+      Q₂ e = (μ : Ω (M a₀ r Z)) → diagL a₀ r Z μ (at e) ≡ refl
+
+      s₁ : (a : E r (x₀ ≡ z.0)) → Q₁ (jinl a)
+      s₁ a l' = ih A a₀ (λ y. j (y.0, jinl y.1)) c Z' l' (z.0, a)
+
+      s₂ : (b : E r (x₀ ≡ z.0)) → Q₂ (jinr b)
+      s₂ b μ =
+          ih A a₀ (λ y. j (y.0, jinr y.1))
+            (ap (λ e. j (x₀, e)) (sym λ i. jglue (rfl r refl) (rfl r refl) i) ∙ c) Z μ (z.0, b)
+
+      out₁ : (e : E (suc r) (x₀ ≡ z.0)) → Q₁ e → T e
+      out₁ e N₁ = ap (λ μ. diagL a₀ r Z μ (at e)) (N₁ l) ∙ diagL-refl a₀ r Z (at e)
+
+      out₂ : (e : E (suc r) (x₀ ≡ z.0)) → Q₂ e → T e
+      out₂ e N₂ = (N₂ (diagL a₀ r Z' l (at e)) ∙ sym (N₂ refl)) ∙ diagL-refl a₀ r Z (at e)
+
+      glue' : (e : E (suc r) (x₀ ≡ z.0)) (N₁ : Q₁ e) (N₂ : Q₂ e) → out₁ e N₁ ≡ out₂ e N₂
+      glue' e N₁ N₂ = correct (λ μ. diagL a₀ r Z μ (at e)) N₂ (diagL-refl a₀ r Z (at e)) (N₁ l)
+
+  pub null : (r : ℕ) → NullAt r
+  null zero = null-zero
+  null (suc r) = null-suc r (null r)
+
+  -- The case used: loops vanish on the diagonal of J_r(X) itself.
+  pub null-J : (r : ℕ) (Z : Ptd {κ}) (l : Ω (M (J-pt r x₀) r Z)) (z : J r X x₀)
+      → diagL (J-pt r x₀) r Z l z ≡ refl
+  null-J r Z l z = null r (J r X x₀) (J-pt r x₀) (λ y. y) refl Z l z

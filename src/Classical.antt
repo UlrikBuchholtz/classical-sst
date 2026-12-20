@@ -1,0 +1,16 @@
+-- sst.Classical — the classical axioms of the project, and their combination.
+-- Only the final instantiation imports this module: everything else takes its
+-- hypotheses as arguments, so `antt check` lists the axioms exactly where they are used.
+--
+-- AnTT provides set choice (`Prim.Axiom.ac`). We declare the small set
+-- cover principle here. Together they give ACtype (`sst.Hyp.ac_sc→ACtype`).
+
+from Prim.Axiom use ac
+from sst.Hyp use ACtype, SC, ac_sc→ACtype
+
+-- Sets cover: every small type is merely covered by a small set.
+axiom pub sc {ℓ} : SC {ℓ}
+
+-- Set-indexed choice with arbitrary values.
+pub actype {ℓ ℓ'} : ACtype {ℓ, ℓ'}
+actype = ac_sc→ACtype ac sc

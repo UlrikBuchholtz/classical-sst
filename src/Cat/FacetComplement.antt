@@ -1,0 +1,92 @@
+-- Two enumerations of the facets with the same missing facet induce
+-- equivalent enumerations of the remaining facets, over the facet type.
+
+from sst.Base.Precompose use precompose→equiv
+from sst.Cat.ColumnsHorns use Partition
+from sst.Cat.Segal use cancel-left, cancel-right
+from sst.Cat.UniverseProps use lift-equiv
+from sst.Comparison.Equivs use ×_equiv, Π_equiv
+from std.Equiv use IsEquiv, comp_equiv, comp_iso, contr→prop, id_equiv, iso_to_equiv, ◌≃◌
+from std.Logic use Lift, inl, inr, ◌⊎◌
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+from std.Sum use inl-injective, inl-ne-inr
+
+abbrev pub index {ℓ} : {I T : Type 0} (p : Partition {ℓ} I T) → I ⊎ Unit {0} → T
+index p (inl i) = p.both i
+index p (inr _) = p.tail
+
+abbrev extend {ℓ} : {A : Type 0} {X : Type ℓ} → (A → X) → X → A ⊎ Unit {0} → X
+extend f x (inl a) = f a
+extend f x (inr _) = x
+
+abbrev split {ℓ} : (A : Type 0) (X : Type ℓ) → (A ⊎ Unit {0} → X) ≃ ((A → X) × X)
+split A X = iso_to_equiv record {
+  fun = λ f. (λ a. f (inl a), f (inr tt));
+  inv = λ u. extend u.0 u.1;
+  rinv = λ u. refl;
+  linv = λ f. fun_ext (elim [ inl a ↦ refl | inr _ ↦ refl ]);
+}
+
+-- Only constant families are needed. Lowering on both sides of the
+-- section equivalence gives precomposition into any small type X.
+mod _ {ℓ} {A T : Type 0} (k : A → T) (g : T)
+    (e : (Y : Type ℓ) → IsEquiv {B = (A → Y) × Y} λ (f : T → Y). (λ a. f (k a), f g)) where
+  pre : (X : Type 0) → IsEquiv {A = T → X} {B = A ⊎ Unit {0} → X} λ f u. f (extend k g u)
+  unfolding Π_equiv ×_equiv comp_iso
+  pre X =
+      let L = Lift {0, ℓ} X in
+      let lower = lift-equiv {0, ℓ} X in
+      cancel-left (split A X) (λ (f : T → X) u. f (extend k g u))
+        (cancel-right (Π_equiv λ (_ : T). lower) (λ f. (λ a. f (k a), f g))
+          (comp_equiv (_, e L) (×_equiv (Π_equiv λ (_ : A). lower) lower)).1)
+
+  full : IsEquiv (extend k g)
+  full = precompose→equiv (extend k g) (pre (A ⊎ Unit {0})) (pre T)
+
+-- Recover the full enumeration from a partition by grouping the
+-- common facets and the tail into one summand.
+from-partition {ℓ} : {I T : Type 0} (p : Partition {ℓ} I T) → IsEquiv (extend (index p) p.gap)
+unfolding ×_equiv
+from-partition {I = I} {T = T} p = full {ℓ} (index p) p.gap λ Y.
+    cancel-left (×_equiv (split I Y) (id_equiv Y)) (λ (f : T → Y). (λ a. f (index p a), f p.gap))
+      (p.cover λ _. Y)
+
+-- A matching facet cannot be the gap. The two matches are inverse
+-- by injectivity on the left summands, with no set assumptions.
+mod _ {A T : Type 0} (k : A → T) (g : T) (e : IsEquiv (extend k g)) where
+  inject : (x y : A ⊎ Unit {0}) → extend k g x ≡ extend k g y → x ≡ y
+  inject x y q = ap (λ z. z.0) (contr→prop (e (extend k g y)) (x, q) (y, refl))
+
+  unique : (a b : A) → k a ≡ k b → a ≡ b
+  unique a b q = inl-injective a b (inject (inl a) (inl b) q)
+
+  mod _ {B : Type 0} (l : B → T) (h : T) (d : IsEquiv (extend l h)) (q : h ≡ g) where
+    find : (a : A) → (b : B) × (k a ≡ l b)
+    find a = pick (d (k a)).0.0 (d (k a)).0.1
+      where
+        pick : (u : B ⊎ Unit {0}) → extend l h u ≡ k a → (b : B) × (k a ≡ l b)
+        pick (inl b) r = (b, sym r)
+        pick (inr _) r = absurd (inl-ne-inr (inject (inl a) (inr tt) (sym r ∙ q)))
+
+compare :
+    {A B T : Type 0} (k : A → T) (g : T) (e : IsEquiv (extend k g)) (l : B → T) (h : T)
+    (d : IsEquiv (extend l h)) (q : h ≡ g)
+    → (φ : A ≃ B) × ((a : A) → k a ≡ l (φ.0 a))
+compare k g e l h d q =
+    let f = find k g e l h d q in
+    let r = find l h d k g e (sym q) in
+    (iso_to_equiv record {
+      fun = λ a. (f a).0;
+      inv = λ b. (r b).0;
+      linv = λ a. unique k g e _ a (sym ((f a).1 ∙ (r (f a).0).1));
+      rinv = λ b. unique l h d _ b (sym ((r b).1 ∙ (f (r b).0).1));
+    },
+      λ a. (f a).1)
+
+pub complement {ℓ} :
+    {I T J : Type 0} (p : Partition {ℓ} I T) (k : J → T) (g : T) (eq : p.gap ≡ g)
+    (e : (P : T → Type ℓ)
+      → IsEquiv {B = ((j : J) → P (k j)) × P g} λ (f : (t : T) → P t). (λ j. f (k j), f g))
+    → (φ : J ≃ (I ⊎ Unit {0})) × ((j : J) → k j ≡ index p (φ.0 j))
+complement p k g eq e =
+    compare k g (full {ℓ} k g λ Y. e λ _. Y) (index p) p.gap (from-partition p) eq

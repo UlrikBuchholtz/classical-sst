@@ -1,0 +1,248 @@
+-- sst.Cat.Displayed — the displayed classifier. Presheaves on Δ₊ × [1]
+-- are pairs of a base SST and a displayed SST over it. The object ([n], i)
+-- has degree 2n + i, one object per degree, and a map ([n], i) → ([n'], i')
+-- is a face map [n] → [n'] together with i ≤ i'. The generic run of
+-- sst.Placement.Iteration takes these grades unchanged. Axiom-free: the
+-- operation is a parameter.
+
+from sst.Comparison.Equivs use subst_equiv, Π_equiv
+from sst.Comparison.Faces use vertices₁
+from sst.Placement.Iteration use M, Stage, program, run
+from sst.Placement.State use Moves, State, moves-contr
+from sst.Placement.Step use F⁺, Grades, Laws, advance, assembled, masks
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use compare, literal, start, start_of
+from sst.Tags.Columns use Tag, id, ◌∘◌
+from sst.Tags.Enumeration use Enumeration, decide, enumeration→finite, filter
+from sst.Tags.Fin use Fin, first, next
+from sst.Tags.Finite use by-read, finite, tags-set
+from sst.Tags.Subselection use by-vertices, cancel
+from sst.Target use B₁, Program
+from std.Bool use Bool, Bool-set, false, false≢true, true
+from std.Equiv use comp_equiv, iso_to_equiv, Σ_cong_equiv_snd, ◌≃◌
+from std.HLevel use prop→set, Σ_prop_path, Σ_set
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, fun_ext, refl, subst_refl, ◌∙◌, ◌≡◌
+
+-- Degree 2n + i ↦ n and i (false for 0, true for 1).
+abbrev pub half : ℕ → ℕ
+half zero = zero
+half (suc zero) = zero
+half (suc (suc n)) = suc (half n)
+
+abbrev pub parity : ℕ → Bool
+parity zero = false
+parity (suc zero) = true
+parity (suc (suc n)) = parity n
+
+-- The order of [1] = {false < true}, as a proposition.
+abbrev pub implies : Bool → Bool → Bool
+implies false b = true
+implies true b = b
+
+abbrev pub Le : Bool → Bool → Type 0
+Le a b = implies a b ≡ true
+
+pub le-prop : (a b : Bool) → IsProp (Le a b)
+le-prop a b = Bool-set (implies a b) true
+
+pub le-trans : (a b c : Bool) → Le a b → Le b c → Le a c
+le-trans false b c h k = refl
+le-trans true false c h k = absurd (false≢true h)
+le-trans true true c h k = k
+
+pub le-enum : (a b : Bool) → Enumeration (Le a b)
+le-enum a b = decide (implies a b) (λ h. h) (λ h. h) (le-prop a b)
+
+-- The displayed grades at σ: masks are face maps with an order relation,
+-- vertices are the vertices of the simplex part (maps from ([0], 0)).
+abbrev pub displayed : (ℕ → ℕ) → Grades
+displayed σ = record {
+  T = λ d m. Tag (half (σ d)) (half (σ m)) × Le (parity (σ d)) (parity (σ m));
+  P = λ m. Tag zero (half (σ m));
+  comp =
+      λ {k} {d} {m} s l. (s.0 ∘ l.0, le-trans (parity (σ k)) (parity (σ d)) (parity (σ m)) l.1 s.1);
+  act = λ s t. s.0 ∘ t;
+  assoc = λ {n} {k} {d} {m} s l t. Σ_prop_path (λ _. le-prop (parity (σ n)) (parity (σ m))) refl;
+  act-assoc = λ s l t. refl;
+}
+
+pub displayed-laws : (σ : ℕ → ℕ) → Laws (displayed σ)
+displayed-laws σ = record {
+  T-set = λ d m.
+      Σ_set (tags-set (half (σ d)) (half (σ m)))
+        λ _. prop→set (le-prop (parity (σ d)) (parity (σ m)));
+  T-finite = λ d m. enumeration→finite (
+      filter (λ _. Le (parity (σ d)) (parity (σ m))) (λ _. le-prop (parity (σ d)) (parity (σ m)))
+        (λ _. le-enum (parity (σ d)) (parity (σ m))) (finite (half (σ d)) (half (σ m))));
+  P-set = λ m. tags-set zero (half (σ m));
+  P-finite = λ m. enumeration→finite (finite zero (half (σ m)));
+  mono = λ k d s. cancel s.0;
+  by-vertices = λ {d} {m} s r e.
+      Σ_prop_path (λ _. le-prop (parity (σ d)) (parity (σ m))) (by-vertices s.0 r.0 e);
+}
+
+-- The run starts at ([0], 0): grade g is the object of degree g + 1.
+abbrev pub displayed_run {ℓ} : Operation {ℓ} → ℕ → Stage {ℓ}
+displayed_run op = run op (displayed λ n. suc n) (displayed-laws λ n. suc n)
+
+abbrev pub displayed_program {ℓ} : Operation {ℓ} → Program {ℓ}
+displayed_program op = program op (displayed λ n. suc n) (displayed-laws λ n. suc n)
+
+-- M 0: the boundary of ([0], 1) is one base vertex.
+pub displayed-matching₀ {ℓ} : (op : Operation {ℓ})
+    → unfold run in
+      (X : Type ℓ)
+      → M op (displayed λ n. suc n) (displayed-laws λ n. suc n) zero X ≡ (Tag zero zero → X)
+unfolding run start_of start
+displayed-matching₀ op X = refl
+
+-- M 1: the boundary of ([1], 0) is a pair of base vertices; the display
+-- part ranges over masks ([0], 1) → ([1], 0), and there are none.
+pub displayed-matching₁ {ℓ} : (op : Operation {ℓ})
+    → unfold run start_of start in
+      (p : (X : Type ℓ) × ((Tag zero zero → X) → Type ℓ))
+      → M op (displayed λ n. suc n) (displayed-laws λ n. suc n) (suc zero) p ≡ (
+          (x : Tag zero (suc zero) → p.0) × ((t : Tag zero (suc zero) × (false ≡ true))
+            → p.1 λ v. x (t.0 ∘ v)))
+unfolding run start_of start advance assembled
+displayed-matching₁ op p = refl
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  abbrev st₀ : Type ℓ → State {ℓ} (masks (displayed λ n. suc n))
+  st₀ X =
+      start_of (masks (displayed λ n. suc n)) (displayed-laws λ n. suc n).P-set
+        (displayed-laws λ n. suc n).mono (displayed-laws λ n. suc n).P-finite op X
+
+  -- The move at the centre of the first step.
+  abbrev v₀ : (X : Type ℓ) → Moves (masks (displayed λ n. suc n)) (st₀ X).bank (st₀ X).system
+  v₀ X = (moves-contr (masks (displayed λ n. suc n)) (st₀ X).bank (st₀ X).system (st₀ X).adequate).0
+
+  -- Row one after the first step: a base edge with the display at both ends.
+  abbrev pub L₂ : (X : Type ℓ) → ((Tag zero zero → X) → Type ℓ) → Type ℓ
+  L₂ X D =
+      (x : Tag zero (suc zero) → X) × ((t : Tag zero (suc zero) × (true ≡ true))
+        → D λ v. x (t.0 ∘ v))
+
+  -- M 2 by conversion: row one with a value of the edge family E₁ on the
+  -- unique mask ([1], 0) → ([1], 1), restricted along the move centre.
+  pub displayed-matching₂ :
+      unfold run start_of start advance assembled in
+      (q : (p : (X : Type ℓ) × ((Tag zero zero → X) → Type ℓ)) × (M op
+            (displayed λ n. suc n)
+            (displayed-laws λ n. suc n)
+            (suc zero)
+            p
+          → Type ℓ))
+      → M op (displayed λ n. suc n) (displayed-laws λ n. suc n) (suc (suc zero)) q ≡ (
+          (u : L₂ q.0.0 q.0.1) × ((t : Tag (suc zero) (suc zero) × (true ≡ true))
+            → q.1 (
+                F⁺
+                  (displayed λ n. suc n)
+                  (displayed-laws λ n. suc n)
+                  (st₀ q.0.0)
+                  q.0.1 op
+                  (v₀ q.0.0)
+                  {d = zero}
+                  {m = suc zero}
+                  t u)))
+  unfolding run start_of start advance assembled
+  displayed-matching₂ q = refl
+
+  -- The restriction of row one along a mask of the second step is
+  -- precomposition: the centre is the literal move (Vertex.compare), and
+  -- transport along its constant table is the identity up to subst_refl.
+  pub restriction :
+      (X : Type ℓ) (D : (Tag zero zero → X) → Type ℓ) (u : L₂ X D)
+      (t : Tag (suc zero) (suc zero) × (true ≡ true))
+      → unfold start_of start in
+        F⁺
+          (displayed λ n. suc n)
+          (displayed-laws λ n. suc n)
+          (st₀ X)
+          D op
+          (v₀ X)
+          {d = zero}
+          {m = suc zero}
+          t u
+        ≡ (λ w. u.0 (t.0 ∘ w),
+            λ l.
+              u.1 ((displayed λ n. suc n).comp {k = zero} {d = suc zero} {m = suc (suc zero)} t l))
+  unfolding start_of start literal
+  restriction X D u t =
+      (λ i.
+        F⁺ (displayed λ n. suc n) (displayed-laws λ n. suc n) (st₀ X) D op
+          (compare (masks (displayed λ n. suc n)) (displayed-laws λ n. suc n).P-set
+            (displayed-laws λ n. suc n).mono (displayed-laws λ n. suc n).P-finite (op X).0 (op X).1
+            i)
+          {d = zero} {m = suc zero} t u)
+      ∙ λ i. (λ w. u.0 (t.0 ∘ w),
+          λ l.
+            subst_refl D
+              (u.1 ((displayed λ n. suc n).comp {k = zero} {d = suc zero} {m = suc (suc zero)} t l))
+              i)
+
+  -- M 2 without the transport: a row-one list u (base edge u.0 with the
+  -- display u.1 at both ends) and a value of E₁ at its restriction along
+  -- each mask ([1], 0) → ([1], 1) (there is one: Tag 1 1 × (true ≡ true)).
+  pub displayed-edge₂ :
+      unfold run start_of start advance assembled in
+      (q : (p : (X : Type ℓ) × ((Tag zero zero → X) → Type ℓ)) × (M op
+            (displayed λ n. suc n)
+            (displayed-laws λ n. suc n)
+            (suc zero)
+            p
+          → Type ℓ))
+      → M op (displayed λ n. suc n) (displayed-laws λ n. suc n) (suc (suc zero)) q ≃ (
+          (u : L₂ q.0.0 q.0.1) × ((t : Tag (suc zero) (suc zero) × (true ≡ true))
+            → q.1 (λ w. u.0 (t.0 ∘ w),
+                λ l. u.1 (
+                  (displayed λ n. suc n).comp {k = zero} {d = suc zero} {m = suc (suc zero)} t l))))
+  unfolding run start_of start advance assembled
+  displayed-edge₂ q =
+      Σ_cong_equiv_snd λ u. Π_equiv λ t. subst_equiv q.1 (restriction q.0.0 q.0.1 u t)
+
+-- M 0 ≃ X: Tag 0 0 is contractible.
+fin₁-prop : (i j : Fin (suc zero)) → i ≡ j
+fin₁-prop first first = refl
+fin₁-prop first (next j) = elim j [ ]
+fin₁-prop (next i) j = elim i [ ]
+
+pub vertex-contr : (t : Tag zero zero) → id ≡ t
+vertex-contr t = by-read id t λ i. fin₁-prop _ _
+
+pub vertex-equiv {ℓ} : (X : Type ℓ) → (Tag zero zero → X) ≃ X
+vertex-equiv X = iso_to_equiv record {
+  fun = λ x. x id;
+  inv = λ a t. a;
+  rinv = λ a. refl;
+  linv = λ x i t. x (vertex-contr t i);
+}
+
+-- M 1 ≃ X × X: the display part is a function out of an empty type.
+pub edge-equiv {ℓ} : (X : Type ℓ) (D : (Tag zero zero → X) → Type ℓ)
+    → ((x : Tag zero (suc zero) → X) × ((t : Tag zero (suc zero) × (false ≡ true))
+          → D λ v. x (t.0 ∘ v)))
+      ≃ B₁ X
+edge-equiv X D =
+    comp_equiv
+      (iso_to_equiv record {
+        fun = λ z. z.0;
+        inv = λ x. (x, λ t. absurd (false≢true t.1));
+        rinv = λ x. refl;
+        linv = λ z. ap (λ g. (z.0, g)) (fun_ext λ t. absurd (false≢true t.1));
+      })
+      (vertices₁ X)
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  pub matching₀-equiv :
+      unfold program run start_of start in (X : Type ℓ) → (displayed_program op).M zero X ≃ X
+  unfolding program run start_of start
+  matching₀-equiv X = vertex-equiv X
+
+  pub matching₁-equiv :
+      unfold program run start_of start advance assembled in
+      (p : (X : Type ℓ) × ((Tag zero zero → X) → Type ℓ))
+      → (displayed_program op).M (suc zero) p ≃ B₁ p.0
+  unfolding program run start_of start advance assembled
+  matching₁-equiv p = edge-equiv p.0 p.1

@@ -1,0 +1,630 @@
+-- sst.Cat.UniverseProps — the edges and triangles of the universe 𝒰
+-- (sst.Cat.Universe), and its inner Segal condition at height 2 and its
+-- completeness. The supply operation is a parameter.
+--
+-- 1. General equivalences: functional families over the fibres of a map,
+--    contractible families over an essentially small type.
+-- 2. The function model (Type ℓ, A → B, g ∘ f ≡ h) is inner Segal at
+--    height 2 and complete (completeness is univalence).
+-- 3. Transfer of both properties along equivalences of level-2 data.
+-- 4. The edges of 𝒰 between A and B are the functions A → B. Their
+--    relations are the graphs of those same functions (edge-graph-at).
+-- 5. Segal and completeness of 𝒰, given the triangles of 𝒰 as homotopies.
+--
+-- `UniverseTriangles.triangles` supplies the parameter of section 5:
+-- the triangles of 𝒰 (the fibre A₂ of tri-boundary) as homotopies g ∘ f ≡ h.
+
+from sst.Base.EquivTransport use equiv-coh-subst
+from sst.Cat.Level2 use
+    InnerSegal₂, IsComplete, IsNeutral, IsNeutral-prop, centre-path≃, equiv-contr, equiv-contr⁻,
+    Λ²₀-fill, Λ²₁-fill, Λ²₂-fill
+from sst.Cat.Simplices use D₁, skel, up
+from sst.Cat.Universe use
+    A₁, A₂, Cc, Dsp, Dsp₀, El₀, Lb, UniverseComplete, UniverseSegal₂, edge-elements, edge-read,
+    fiber-fst, law, read₀, v₀, v₀-first, 𝒰fam, 𝒰₁, 𝔾
+from sst.Comparison.Equivs use back, subst_equiv, Π_equiv
+from sst.Comparison.Faces use vertices₁
+from sst.Placement.Iteration use M, run
+from sst.Placement.Step use advance, assembled
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use start, start_of
+from sst.Tags.Columns use Tag
+from sst.Tags.Fin use first, next
+from sst.Tags.Sections use apd
+from sst.Tags.Tuples use ordered, ordering, tag
+from std.Bool use Bool-set, false≢true, true
+from std.Equiv use
+    Fiber, IsContr, IsContr-prop, IsEquiv, IsEquiv-prop, comp_equiv, comp_iso, equiv_to_iso,
+    id_equiv, inv_equiv, iso_to_equiv, Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.HLevel use prop→path_p, Π_prop
+from std.Logic use Lift
+from std.Nat use suc, zero
+from std.Path use
+    Singl, ap, contract, fun_ext, path_j, refl, subst, subst-∙, subst_refl, sym, Σ_path, ◌∙◌, ◌≡◌
+from std.Univalence use equiv_contr, equiv_j, ua
+
+-- ── 1. General equivalences
+
+-- Logically equivalent propositions are equivalent.
+pub prop-equiv {ℓ ℓ'} : {P : Type ℓ} {Q : Type ℓ'} → IsProp P → IsProp Q → (P → Q) → (Q → P) → P ≃ Q
+prop-equiv hP hQ f g =
+    iso_to_equiv record { fun = f; inv = g; rinv = λ q. hQ (f (g q)) q; linv = λ p. hP (g (f p)) p }
+
+abbrev pub lift-equiv {ℓ ℓ'} : (A : Type ℓ) → Lift {ℓ, ℓ'} A ≃ A
+lift-equiv A = iso_to_equiv record {
+  fun = λ a. a.lower;
+  inv = λ a. record { lower = a };
+  rinv = λ a. refl;
+  linv = λ a. refl;
+}
+
+-- A section over the image of an equivalence extends to the codomain.
+pub along {ℓ ℓ' κ} :
+    {X : Type ℓ} {Y : Type ℓ'} (e : X ≃ Y) (P : Y → Type κ) → ((x : X) → P (e.0 x)) → (y : Y) → P y
+along e P f y = subst P ((equiv_to_iso e).rinv y) (f ((equiv_to_iso e).inv y))
+
+-- A flat triple as nested pairs.
+abbrev pub nest {a b c} : {A : Type a} (B : A → Type b) (C : (x : A) → B x → Type c)
+    → ((x : A) × (y : B x) × C x y) ≃ ((x : A) × ((y : B x) × C x y))
+nest B C = iso_to_equiv record {
+  fun = λ u. (u.0, (u.1, u.2));
+  inv = λ v. (v.0, v.1.0, v.1.1);
+  rinv = λ v. refl;
+  linv = λ u. refl;
+}
+
+-- Families over L are families over the fibres of d.
+unfoldable pub fam-equiv {a b κ} :
+    {L : Type a} {C : Type b} (d : L → C) → (L → Type κ) ≃ ((c : C) → Fiber d c → Type κ)
+fam-equiv d = iso_to_equiv record {
+  fun = λ R c w. R w.0;
+  inv = λ R' l. R' (d l) (l, refl);
+  rinv = λ R'. fun_ext λ c. fun_ext λ w. ap (λ s. R' s.0 (w.0, s.1)) (contract w.1);
+  linv = λ R. refl;
+}
+
+-- A family R over L whose total maps to C by an equivalence (through d)
+-- is a contractible family over each fibre of d.
+pub functional-families {a b κ} : {L : Type a} {C : Type b} (d : L → C)
+    → ((R : L → Type κ) × IsEquiv {A = (l : L) × R l} λ z. d z.0)
+      ≃ ((c : C) → (P : Fiber d c → Type κ) × IsContr ((w : Fiber d c) × P w))
+unfolding fam-equiv
+functional-families {L = L} {C = C} d =
+    comp_equiv
+      (Σ_cong_equiv_snd λ R.
+        prop-equiv (IsEquiv-prop λ z. d z.0) (Π_prop λ c. IsContr-prop)
+          (λ E c. equiv-contr (reassoc R c) (E c)) λ E c. equiv-contr⁻ (reassoc R c) (E c))
+      (comp_equiv
+        (Σ_cong_equiv_fst (λ R'. (c : C) → IsContr ((w : Fiber d c) × R' c w)) (fam-equiv d))
+        (iso_to_equiv record {
+          fun = λ u c. (u.0 c, u.1 c);
+          inv = λ v. (λ c. (v c).0, λ c. (v c).1);
+          rinv = λ v. refl;
+          linv = λ u. refl;
+        }))
+  where
+    reassoc : (R : L → Type κ) (c : C)
+        → Fiber {A = (l : L) × R l} (λ z. d z.0) c ≃ ((w : Fiber d c) × R w.0)
+    reassoc R c = iso_to_equiv record {
+      fun = λ u. ((u.0.0, u.1), u.0.1);
+      inv = λ v. ((v.0.0, v.1), v.0.1);
+      rinv = λ v. refl;
+      linv = λ u. refl;
+    }
+
+abbrev pub singl-contr {ℓ} : {A : Type ℓ} (a : A) → IsContr (Singl a)
+singl-contr a = ((a, refl), λ z. sym (contract z.1))
+
+-- A contractible family over a small type is the type of its centres.
+pub contr-families {ℓ} : (S : Type ℓ) → ((P : S → Type ℓ) × IsContr ((s : S) × P s)) ≃ S
+contr-families S = iso_to_equiv record {
+  fun = λ u. u.1.0.0;
+  inv = λ s. (λ s'. s ≡ s', singl-contr s);
+  rinv = λ s. refl;
+  linv = λ u.
+      Σ_path {u = (λ s'. u.1.0.0 ≡ s', singl-contr u.1.0.0)} {v = u}
+        (fun_ext λ s'. ua (centre-path≃ (λ (g : Unit {0}) (h : S). u.0 h) (λ g. u.1) tt s'))
+        (prop→path_p _ IsContr-prop _ _);
+}
+
+-- Families along an equivalence, by precomposition.
+unfoldable pub pre-fam {κ ℓ ℓ'} :
+    {X : Type κ} {S : Type ℓ} (φ : X ≃ S) → (S → Type ℓ') ≃ (X → Type ℓ')
+pre-fam φ = iso_to_equiv record {
+  fun = λ Q x. Q (φ.0 x);
+  inv = λ P s. P ((equiv_to_iso φ).inv s);
+  rinv = λ P. fun_ext λ x. ap P ((equiv_to_iso φ).linv x);
+  linv = λ Q. fun_ext λ s. ap Q ((equiv_to_iso φ).rinv s);
+}
+
+-- Families over X ≃ S, a small type.
+pub contr-families-along {κ ℓ} :
+    {X : Type κ} {S : Type ℓ} (φ : X ≃ S) → ((P : X → Type ℓ) × IsContr ((x : X) × P x)) ≃ S
+unfolding pre-fam
+contr-families-along {X = X} {S = S} φ =
+    comp_equiv (inv_equiv (Σ_cong_equiv_fst (λ P. IsContr ((x : X) × P x)) (pre-fam φ))) (
+      comp_equiv
+        (Σ_cong_equiv_snd λ Q.
+          prop-equiv IsContr-prop IsContr-prop (equiv-contr (Σ_cong_equiv_fst Q φ))
+            (equiv-contr⁻ (Σ_cong_equiv_fst Q φ)))
+        (contr-families S))
+
+-- Read the original family at x by undoing the change of base. Its
+-- chosen centre is exactly the output of contr-families-along.
+pub contr-families-graph {κ ℓ} :
+    {X : Type κ} {S : Type ℓ} (φ : X ≃ S) (u : (P : X → Type ℓ) × IsContr ((x : X) × P x)) (x : X)
+    → u.0 x ≃ ((contr-families-along φ).0 u ≡ φ.0 x)
+unfolding contr-families-along contr-families prop-equiv Σ_cong_equiv_snd Σ_cong_equiv_fst comp_iso
+contr-families-graph {X = X} {S = S} φ u x = inv_equiv (
+    comp_equiv
+      (centre-path≃ (λ (_ : Unit {0}) s. v.0 s) (λ _. equiv-contr (Σ_cong_equiv_fst v.0 φ) v.1) tt
+        (φ.0 x))
+      (subst_equiv (λ w. w.0 x) ((equiv_to_iso ψ).rinv u)))
+  where
+    ψ :
+        ((Q : S → Type ℓ) × IsContr ((x : X) × Q (φ.0 x)))
+        ≃ ((P : X → Type ℓ) × IsContr ((x : X) × P x))
+    ψ = Σ_cong_equiv_fst (λ P. IsContr ((x : X) × P x)) (pre-fam φ)
+
+    v : (Q : S → Type ℓ) × IsContr ((x : X) × Q (φ.0 x))
+    v = (equiv_to_iso ψ).inv u
+
+-- At l the family on the fibre of d is evaluated at (l, refl).
+pub functional-graph {a b ℓ} :
+    {L : Type a} {C : Type b} {S : Type ℓ} (d : L → C)
+    (u : (R : L → Type ℓ) × IsEquiv {A = (l : L) × R l} λ z. d z.0) (l : L) (φ : Fiber d (d l) ≃ S)
+    → u.0 l ≃ ((contr-families-along φ).0 ((functional-families d).0 u (d l)) ≡ φ.0 (l, refl))
+unfolding functional-families fam-equiv Σ_cong_equiv_fst Σ_cong_equiv_snd comp_iso
+functional-graph d u l φ = contr-families-graph φ ((functional-families d).0 u (d l)) (l, refl)
+
+-- ── 2. The function model
+
+-- Precomposition and postcomposition with an equivalence are equivalences.
+pub precomp-equiv {ℓ} :
+    {Y X : Type ℓ} (e : Y ≃ X) (Z : Type ℓ) → IsEquiv {A = X → Z} {B = Y → Z} λ g a. g (e.0 a)
+precomp-equiv {X = X} e Z =
+    equiv_j (λ Y' e'. IsEquiv {A = X → Z} {B = Y' → Z} λ g a. g (e'.0 a)) (id_equiv (X → Z)).1 e
+
+pub postcomp-equiv {ℓ} :
+    {Y X : Type ℓ} (e : Y ≃ X) (W : Type ℓ) → IsEquiv {A = W → Y} {B = W → X} λ f a. e.0 (f a)
+postcomp-equiv {X = X} e W =
+    equiv_j (λ Y' e'. IsEquiv {A = W → Y'} {B = W → X} λ f a. e'.0 (f a)) (id_equiv (W → X)).1 e
+
+-- Small types, functions, and commuting triangles g ∘ f ≡ h (faces in the
+-- order 01, 02, 12 of sst.Cat.Level2), lifted to level ℓ + 1.
+abbrev pub Fun₁ {ℓ} : Type ℓ → Type ℓ → Type (ℓ + 1)
+Fun₁ A B = Lift {ℓ, ℓ + 1} (A → B)
+
+abbrev pub Fun₂ {ℓ} : (A B C : Type ℓ) → Fun₁ A B → Fun₁ A C → Fun₁ B C → Type (ℓ + 1)
+Fun₂ A B C f h g = Lift {ℓ, ℓ + 1} (◌≡◌ {A = A → C} (λ a. g.lower (f.lower a)) h.lower)
+
+pub fun-segal {ℓ} : InnerSegal₂ (Type ℓ) Fun₁ Fun₂
+fun-segal A B C f g =
+    equiv-contr⁻
+      (iso_to_equiv record {
+        fun = λ u. (u.0.lower, u.1.lower);
+        inv = λ v. (record { lower = v.0 }, record { lower = v.1 });
+        rinv = λ v. refl;
+        linv = λ u. refl;
+      })
+      (singl-contr {A = A → C} λ a. g.lower (f.lower a))
+
+-- A neutral edge is an equivalence: right neutrality gives a retraction,
+-- left neutrality a section.
+pub fun-neutral→equiv {ℓ} :
+    {Y X : Type ℓ} (e : Fun₁ Y X) → IsNeutral (Type ℓ) Fun₁ Fun₂ e → IsEquiv e.lower
+fun-neutral→equiv {Y = Y} {X = X} e n =
+    (iso_to_equiv record {
+      fun = e.lower;
+      inv = s;
+      rinv = λ b i. sq i b;
+      linv = λ a. sym (λ i. rq i (s (e.lower a))) ∙ (λ i. r (sq i (e.lower a))) ∙ λ i. rq i a;
+    }).1
+  where
+    r : X → Y
+    r = (n.0 Y record { lower = λ a. a }).0.0.lower
+
+    rq : ◌≡◌ {A = Y → Y} (λ a. r (e.lower a)) λ a. a
+    rq = (n.0 Y record { lower = λ a. a }).0.1.lower
+
+    s : X → Y
+    s = (n.1 X record { lower = λ a. a }).0.0.lower
+
+    sq : ◌≡◌ {A = X → X} (λ a. e.lower (s a)) λ a. a
+    sq = (n.1 X record { lower = λ a. a }).0.1.lower
+
+pub fun-equiv→neutral {ℓ} :
+    {Y X : Type ℓ} (e : Fun₁ Y X) → IsEquiv e.lower → IsNeutral (Type ℓ) Fun₁ Fun₂ e
+fun-equiv→neutral {Y = Y} {X = X} e w =
+    (λ Z h.
+        equiv-contr⁻
+          (iso_to_equiv record {
+            fun = λ u. (u.0.lower, u.1.lower);
+            inv = λ v. (record { lower = v.0 }, record { lower = v.1 });
+            rinv = λ v. refl;
+            linv = λ u. refl;
+          })
+          (precomp-equiv (e.lower, w) Z h.lower),
+      λ W k.
+        equiv-contr⁻
+          (iso_to_equiv record {
+            fun = λ u. (u.0.lower, u.1.lower);
+            inv = λ v. (record { lower = v.0 }, record { lower = v.1 });
+            rinv = λ v. refl;
+            linv = λ u. refl;
+          })
+          (postcomp-equiv (e.lower, w) W k.lower))
+
+-- Completeness of the function model is univalence.
+pub fun-complete {ℓ} : IsComplete (Type ℓ) Fun₁ Fun₂
+fun-complete X =
+    equiv-contr⁻
+      (comp_equiv (nest (λ Y. Fun₁ Y X) λ Y e. IsNeutral (Type ℓ) Fun₁ Fun₂ e) (
+        Σ_cong_equiv_snd λ Y.
+          comp_equiv
+            (Σ_cong_equiv_snd λ e.
+              prop-equiv (IsNeutral-prop (Type ℓ) Fun₁ Fun₂ e) (IsEquiv-prop e.lower)
+                (fun-neutral→equiv e) (fun-equiv→neutral e))
+            (Σ_cong_equiv_fst (λ f. IsEquiv f) (lift-equiv (Y → X)))))
+      (equiv_contr X)
+
+-- ── 3. Transfer along equivalences of level-2 data
+
+mod _ {ℓ} (A₀ : Type ℓ) (A₁ B₁ : A₀ → A₀ → Type ℓ)
+    (A₂ : (x y z : A₀) → A₁ x y → A₁ x z → A₁ y z → Type ℓ)
+    (B₂ : (x y z : A₀) → B₁ x y → B₁ x z → B₁ y z → Type ℓ) (e₁ : (x y : A₀) → A₁ x y ≃ B₁ x y)
+    (e₂ : (x y z : A₀) (f : A₁ x y) (h : A₁ x z) (g : A₁ y z)
+      → A₂ x y z f h g ≃ B₂ x y z ((e₁ x y).0 f) ((e₁ x z).0 h) ((e₁ y z).0 g)) where
+  fill₁≃ : {x y z : A₀} (f : A₁ x y) (g : A₁ y z)
+      → Λ²₁-fill A₀ A₁ A₂ f g ≃ Λ²₁-fill A₀ B₁ B₂ ((e₁ x y).0 f) ((e₁ y z).0 g)
+  fill₁≃ {x} {y} {z} f g =
+      comp_equiv (Σ_cong_equiv_snd λ h. e₂ x y z f h g)
+        (Σ_cong_equiv_fst (λ h'. B₂ x y z ((e₁ x y).0 f) h' ((e₁ y z).0 g)) (e₁ x z))
+
+  fill₀≃ : {x y z : A₀} (e : A₁ x y) (h : A₁ x z)
+      → Λ²₀-fill A₀ A₁ A₂ e h ≃ Λ²₀-fill A₀ B₁ B₂ ((e₁ x y).0 e) ((e₁ x z).0 h)
+  fill₀≃ {x} {y} {z} e h =
+      comp_equiv (Σ_cong_equiv_snd λ g. e₂ x y z e h g)
+        (Σ_cong_equiv_fst (λ g'. B₂ x y z ((e₁ x y).0 e) ((e₁ x z).0 h) g') (e₁ y z))
+
+  fill₂≃ : {x y z : A₀} (g : A₁ y z) (h : A₁ x z)
+      → Λ²₂-fill A₀ A₁ A₂ g h ≃ Λ²₂-fill A₀ B₁ B₂ ((e₁ y z).0 g) ((e₁ x z).0 h)
+  fill₂≃ {x} {y} {z} g h =
+      comp_equiv (Σ_cong_equiv_snd λ f. e₂ x y z f h g)
+        (Σ_cong_equiv_fst (λ f'. B₂ x y z f' ((e₁ x z).0 h) ((e₁ y z).0 g)) (e₁ x y))
+
+  pub transfer-segal : InnerSegal₂ A₀ B₁ B₂ → InnerSegal₂ A₀ A₁ A₂
+  transfer-segal s x y z f g = equiv-contr⁻ (fill₁≃ f g) (s x y z ((e₁ x y).0 f) ((e₁ y z).0 g))
+
+  neutral≃ : {x y : A₀} (e : A₁ x y) → IsNeutral A₀ A₁ A₂ e ≃ IsNeutral A₀ B₁ B₂ ((e₁ x y).0 e)
+  neutral≃ {x} {y} e =
+      prop-equiv (IsNeutral-prop A₀ A₁ A₂ e) (IsNeutral-prop A₀ B₁ B₂ ((e₁ x y).0 e))
+        (λ n.
+          (λ z.
+              along (e₁ x z) (λ h'. IsContr (Λ²₀-fill A₀ B₁ B₂ ((e₁ x y).0 e) h'))
+                λ h. equiv-contr (fill₀≃ e h) (n.0 z h),
+            λ w.
+              along (e₁ w y) (λ k'. IsContr (Λ²₂-fill A₀ B₁ B₂ {x = w} ((e₁ x y).0 e) k'))
+                λ k. equiv-contr (fill₂≃ {x = w} e k) (n.1 w k)))
+        λ n. (λ z h. equiv-contr⁻ (fill₀≃ e h) (n.0 z ((e₁ x z).0 h)),
+          λ w k. equiv-contr⁻ (fill₂≃ {x = w} e k) (n.1 w ((e₁ w y).0 k)))
+
+  pub transfer-complete : IsComplete A₀ B₁ B₂ → IsComplete A₀ A₁ A₂
+  transfer-complete c x =
+      equiv-contr⁻
+        (comp_equiv (nest (λ y. A₁ y x) λ y e. IsNeutral A₀ A₁ A₂ e) (
+          comp_equiv
+            (Σ_cong_equiv_snd λ y.
+              comp_equiv (Σ_cong_equiv_snd λ e. neutral≃ e)
+                (Σ_cong_equiv_fst (λ e'. IsNeutral A₀ B₁ B₂ e') (e₁ y x)))
+            (inv_equiv (nest (λ y. B₁ y x) λ y e'. IsNeutral A₀ B₁ B₂ e'))))
+        (c x)
+
+-- ── 4. The edges of 𝒰
+
+-- The fibre of d is the fibre of a first projection that agrees with d.
+pub fiber-over {a b κ} :
+    {L : Type a} {C : Type b} {S : C → Type κ} (d : L → C) (ψ : L ≃ ((c : C) × S c))
+    (h : (l : L) → (ψ.0 l).0 ≡ d l) (c : C)
+    → Fiber d c ≃ S c
+fiber-over {S = S} d ψ h c =
+    comp_equiv (Σ_cong_equiv_snd λ l. subst_equiv (λ c'. c' ≡ c) (sym (h l)))
+      (comp_equiv (Σ_cong_equiv_fst (λ w. w.0 ≡ c) ψ) (fiber-fst S c))
+
+-- For a product the second component is independent of the first.
+pub fiber-over-snd {a b κ} :
+    {L : Type a} {C : Type b} {S : Type κ} (d : L → C) (ψ : L ≃ (C × S))
+    (h : (l : L) → (ψ.0 l).0 ≡ d l) (c : C) (u : Fiber d c)
+    → (fiber-over {S = λ _. S} d ψ h c).0 u ≡ (ψ.0 u.0).1
+unfolding fiber-over Σ_cong_equiv_snd Σ_cong_equiv_fst fiber-fst subst_equiv comp_iso
+fiber-over-snd {S = S} d ψ h c u =
+    path_j {x = (ψ.0 u.0).0} (λ c' p. subst (λ _. S) p (ψ.0 u.0).1 ≡ (ψ.0 u.0).1)
+      (subst_refl (λ _. S) {x = (ψ.0 u.0).0} (ψ.0 u.0).1) (subst (λ c'. c' ≡ c) (sym (h u.0)) u.1)
+
+-- Computing a dependent map after `back`: first commute it with the
+-- transport along linv, then cancel the two transports in F.
+pub map-back {a b κ κ'} :
+    {X : Type a} {Y : Type b} (e : X ≃ Y) (P : X → Type κ) (F : Y → Type κ')
+    (k : (x : X) → P x → F (e.0 x)) (x : X) (u : P x)
+    → subst F ((equiv_to_iso e).rinv (e.0 x)) (k ((equiv_to_iso e).inv (e.0 x)) ((back e P x).0 u))
+      ≡ k x u
+unfolding back subst_equiv
+map-back {X = X} e P F k x u =
+    ap (subst F ((equiv_to_iso e).rinv (e.0 x))) (natural _ (sym ((equiv_to_iso e).linv x)))
+    ∙ equiv-coh-subst e F x (k x u)
+  where
+    natural : (y : X) (p : x ≡ y) → k y (subst P p u) ≡ subst (λ z. F (e.0 z)) p (k x u)
+    natural y p =
+        path_j (λ z q. k z (subst P q u) ≡ subst (λ t. F (e.0 t)) q (k x u))
+          (ap (k x) (subst_refl P u) ∙ sym (subst_refl (λ t. F (e.0 t)) {x = x} (k x u))) p
+
+abbrev FunP {ℓ} : Type ℓ × Type ℓ → Type ℓ
+FunP u = u.0 → u.1
+
+-- Transport a function on the source side and evaluate at the
+-- correspondingly moved element of a section.
+source-β {a ℓ} :
+    {T : Type a} (A : T → Type ℓ) (B : Type ℓ) (δ : (t : T) → A t) {s t : T} (p : s ≡ t)
+    (f : A s → B)
+    → subst FunP (λ i. (A (p i), B)) f (δ t) ≡ f (δ s)
+source-β A B δ {s} p f =
+    path_j (λ t q. subst FunP (λ i. (A (q i), B)) f (δ t) ≡ f (δ s))
+      (ap (λ g. g (δ s)) (subst_refl FunP {x = (A s, B)} f)) p
+
+-- The two vertices of an edge, in the order of sst.Tags.Order.
+unfoldable pub t₁ : Tag zero (suc zero)
+unfolding ordering
+t₁ = tag first
+
+unfoldable pub w₁ : Tag zero (suc zero)
+unfolding ordering
+w₁ = tag (next first)
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  -- The displays at both ends of a pair of vertices, as a pair.
+  unfoldable pub dsp-split : (y : Tag zero (suc zero) → Type ℓ)
+      → Dsp op y ≃ (Lift {ℓ, ℓ + 1} (y t₁) × Lift {ℓ, ℓ + 1} (y w₁))
+  unfolding t₁ w₁ ordering comp_iso run start_of start
+  dsp-split y = iso_to_equiv record {
+    fun = λ δ. (δ (t₁, refl), δ (w₁, refl));
+    inv = λ u t. (ordered λ t'. Lift {ℓ, ℓ + 1} (y t')).inv u t.0;
+    rinv = λ u. (ordered λ t'. Lift {ℓ, ℓ + 1} (y t')).rinv u;
+    linv = λ δ. fun_ext λ t.
+        ap (λ g. g t.0) ((ordered λ t'. Lift {ℓ, ℓ + 1} (y t')).linv λ s. δ (s, refl))
+        ∙ ap (λ q. δ (t.0, q)) (Bool-set true true refl t.1);
+  }
+
+  -- The elements of an edge boundary c, fibred over vertex 0.
+  unfoldable pub edge-fibred :
+      unfold run start_of start advance assembled up in
+      (c : M op (𝔾 op) (law op) (suc zero) (Type ℓ, El₀ op))
+      → Lb op (suc zero) tt (Type ℓ, El₀ op) c
+        ≃ ((a : Lift {ℓ, ℓ + 1} (c.0 (v₀ (suc zero)))) × Lift {ℓ, ℓ + 1} (c.0 w₁))
+  unfolding run start_of start advance assembled up t₁
+  edge-fibred c = comp_equiv (edge-elements op c) (
+      comp_equiv (dsp-split c.0) (
+        Σ_cong_equiv_fst (λ _. Lift {ℓ, ℓ + 1} (c.0 w₁))
+          (subst_equiv (λ t. Lift {ℓ, ℓ + 1} (c.0 t)) (sym v₀-first))))
+
+  pub edge-fibred-fst :
+      unfold run start_of start advance assembled up in
+      (c : M op (𝔾 op) (law op) (suc zero) (Type ℓ, El₀ op))
+      (l : Lb op (suc zero) tt (Type ℓ, El₀ op) c)
+      → unfold ordering t₁ in
+        ((edge-fibred c).0 l).0
+        ≡ subst (λ t. Lift {ℓ, ℓ + 1} (c.0 t)) (sym v₀-first) ((edge-elements op c).0 l (t₁, refl))
+  unfolding run start_of start advance assembled up edge-fibred dsp-split Σ_cong_equiv_fst
+      subst_equiv
+  edge-fibred-fst c l = refl
+
+  abbrev pub edge-source :
+      unfold run start_of start advance assembled up in
+      (c : M op (𝔾 op) (law op) (suc zero) (Type ℓ, El₀ op))
+      → Lb op (suc zero) tt (Type ℓ, El₀ op) c
+      → Lift {ℓ, ℓ + 1} (c.0 (v₀ (suc zero)))
+  unfolding run start_of start advance assembled up Cc skel D₁
+  edge-source c l =
+      subst (Cc op zero tt (Type ℓ, El₀ op)) l.1 (read₀ op zero tt (Type ℓ, El₀ op) l.0)
+
+  edge-source-path :
+      unfold run start_of start advance assembled up in
+      (c : M op (𝔾 op) (law op) (suc zero) (Type ℓ, El₀ op))
+      (l : Lb op (suc zero) tt (Type ℓ, El₀ op) c)
+      → ((edge-fibred c).0 l).0 ≡ edge-source c l
+  unfolding run start_of start advance assembled up Cc skel D₁ t₁
+  edge-source-path c l =
+      edge-fibred-fst c l
+      ∙ apd {D = λ t. Lift {ℓ, ℓ + 1} (c.0 t)} (λ t. (edge-elements op c).0 l (t, refl))
+          (sym v₀-first)
+      ∙ sym (edge-read op c l)
+
+  edge-fibre :
+      unfold run start_of start advance assembled up in
+      (c : M op (𝔾 op) (law op) (suc zero) (Type ℓ, El₀ op))
+      (a : Lift {ℓ, ℓ + 1} (c.0 (v₀ (suc zero))))
+      → Fiber (edge-source c) a ≃ c.0 w₁
+  unfolding run start_of start advance assembled up
+  edge-fibre c a =
+      comp_equiv (fiber-over (edge-source c) (edge-fibred c) (edge-source-path c) a)
+        (lift-equiv (c.0 w₁))
+
+  -- (Deliverable 1) The edges of 𝒰 over a pair of vertices c are the
+  -- functions from vertex 0 to vertex 1: a family over the elements of c,
+  -- functional from vertex 0, is a contractible family over each fibre of
+  -- the vertex-0 read, so a choice of target for each source.
+  pub edge-functions :
+      unfold run start_of start advance assembled up in
+      (c : M op (𝔾 op) (law op) (suc zero) (Type ℓ, El₀ op))
+      → 𝒰fam op zero tt (Type ℓ, El₀ op) c ≃ (c.0 (v₀ (suc zero)) → c.0 w₁)
+  unfolding run start_of start advance assembled up Cc skel D₁
+  edge-functions c = comp_equiv (functional-families (edge-source c)) (
+      comp_equiv (Π_equiv λ a. contr-families-along (edge-fibre c a)) (
+        iso_to_equiv record {
+          fun = λ f a. f record { lower = a };
+          inv = λ g a. g a.lower;
+          rinv = λ g. refl;
+          linv = λ f. refl;
+        }))
+
+  -- edge-functions at the source of l chooses the centre over that
+  -- source. The fibre comparison sends (l, refl) to its target.
+  pub edge-functions-graph :
+      unfold run start_of start advance assembled up in
+      (c : M op (𝔾 op) (law op) (suc zero) (Type ℓ, El₀ op))
+      (e : 𝒰fam op zero tt (Type ℓ, El₀ op) c) (l : Lb op (suc zero) tt (Type ℓ, El₀ op) c)
+      → e.0 l ≃ (
+          (edge-functions c).0 e (edge-source c l).lower
+          ≡ ((edge-elements op c).0 l (w₁, refl)).lower)
+  unfolding run start_of start advance assembled up Cc skel D₁ edge-functions Π_equiv comp_iso
+      edge-fibre edge-fibred dsp-split Σ_cong_equiv_fst
+  edge-functions-graph c e l =
+      comp_equiv (functional-graph (edge-source c) e l (edge-fibre c (edge-source c l))) (
+        subst_equiv (λ b. (edge-functions c).0 e (edge-source c l).lower ≡ b)
+          (ap (λ u. u.lower)
+            (fiber-over-snd (edge-source c) (edge-fibred c) (edge-source-path c) (edge-source c l)
+              (l, refl))))
+
+  -- The same centre, now with the first vertex in the ordering as source.
+  pub edge-centre :
+      unfold run start_of start advance assembled up in
+      (c : M op (𝔾 op) (law op) (suc zero) (Type ℓ, El₀ op))
+      → 𝒰fam op zero tt (Type ℓ, El₀ op) c
+      → c.0 t₁
+      → c.0 w₁
+  unfolding run start_of start advance assembled up t₁
+  edge-centre c e = subst FunP (λ i. (c.0 (v₀-first i), c.0 w₁)) ((edge-functions c).0 e)
+
+  pub edge-centre-β :
+      unfold run start_of start advance assembled up in
+      (c : M op (𝔾 op) (law op) (suc zero) (Type ℓ, El₀ op))
+      (e : 𝒰fam op zero tt (Type ℓ, El₀ op) c) (l : Lb op (suc zero) tt (Type ℓ, El₀ op) c)
+      → edge-centre c e (((dsp-split c.0).0 ((edge-elements op c).0 l)).0.lower)
+        ≡ (edge-functions c).0 e (edge-source c l).lower
+  unfolding run start_of start advance assembled up Cc skel D₁ edge-centre dsp-split t₁
+  edge-centre-β c e l =
+      source-β c.0 (c.0 w₁) (λ t. ((edge-elements op c).0 l (t, refl)).lower) v₀-first
+        ((edge-functions c).0 e)
+      ∙ ap (λ a. (edge-functions c).0 e a.lower) (sym (edge-read op c l))
+
+  pub edge-graph :
+      unfold run start_of start advance assembled up in
+      (c : M op (𝔾 op) (law op) (suc zero) (Type ℓ, El₀ op))
+      (e : 𝒰fam op zero tt (Type ℓ, El₀ op) c) (l : Lb op (suc zero) tt (Type ℓ, El₀ op) c)
+      → e.0 l ≃ (
+          edge-centre c e (((dsp-split c.0).0 ((edge-elements op c).0 l)).0.lower)
+          ≡ ((dsp-split c.0).0 ((edge-elements op c).0 l)).1.lower)
+  unfolding run start_of start advance assembled up dsp-split
+  edge-graph c e l = comp_equiv (edge-functions-graph c e l) (
+      subst_equiv (λ b. b ≡ ((edge-elements op c).0 l (w₁, refl)).lower)
+        (sym (edge-centre-β c e l)))
+
+  -- The vertex list of a pair (A, B) has A at vertex 0 and B at vertex 1.
+  pub pair-vertices : (A B : Type ℓ)
+      → ◌≡◌ {A = Type ℓ × Type ℓ}
+          ((equiv_to_iso (vertices₁ (Type ℓ))).inv (A, B) (v₀ (suc zero)),
+            (equiv_to_iso (vertices₁ (Type ℓ))).inv (A, B) w₁)
+          (A, B)
+  unfolding vertices₁ ordering comp_iso t₁ w₁
+  pair-vertices A B =
+      (λ i. ((equiv_to_iso (vertices₁ (Type ℓ))).inv (A, B) (v₀-first i),
+        (equiv_to_iso (vertices₁ (Type ℓ))).inv (A, B) w₁))
+      ∙ (equiv_to_iso (vertices₁ (Type ℓ))).rinv (A, B)
+
+  -- (Deliverable 1) The edges of 𝒰 between A and B are the functions A → B.
+  pub edge-equiv : (A B : Type ℓ) → A₁ op A B ≃ Fun₁ A B
+  unfolding run start_of start advance assembled up
+  edge-equiv A B =
+      comp_equiv
+        (edge-functions
+          ((equiv_to_iso (vertices₁ (Type ℓ))).inv (A, B), λ t. absurd (false≢true t.1)))
+        (comp_equiv (subst_equiv (λ (u : Type ℓ × Type ℓ). u.0 → u.1) (pair-vertices A B))
+          (inv_equiv (lift-equiv (A → B))))
+
+  -- edge-values transports the edge along `back`. The two parts of
+  -- pair-vertices first give edge-centre and then undo that transport.
+  pub edge-equiv-back :
+      unfold run start_of start advance assembled up vertices₁ ordering t₁ w₁ in
+      (y : Tag zero (suc zero) → Type ℓ) (e : 𝒰₁ op y)
+      → ((edge-equiv (y t₁) (y w₁)).0 ((back (vertices₁ (Type ℓ)) (𝒰₁ op) y).0 e)).lower
+        ≡ edge-centre (y, λ t. absurd (false≢true t.1)) e
+  unfolding run start_of start advance assembled up vertices₁ ordering t₁ w₁ edge-equiv comp_iso
+      subst_equiv pair-vertices edge-centre
+  edge-equiv-back y e =
+      subst-∙ FunP (λ i. (z (v₀-first i), z w₁)) ((equiv_to_iso V).rinv (V.0 y))
+        ((edge-functions (z, λ t. absurd (false≢true t.1))).0 ((back V (𝒰₁ op) y).0 e))
+      ∙ map-back V (𝒰₁ op) FunP (λ x. edge-centre (x, λ t. absurd (false≢true t.1))) y e
+    where
+      V : (Tag zero (suc zero) → Type ℓ) ≃ (Type ℓ × Type ℓ)
+      V = vertices₁ (Type ℓ)
+
+      z : Tag zero (suc zero) → Type ℓ
+      z = (equiv_to_iso V).inv (V.0 y)
+
+  -- Changing just the empty display part, as in tri-edge, preserves
+  -- the centre as a function between the same two vertex types.
+  pub edge-centre-display :
+      unfold run start_of start advance assembled up in
+      (y : Tag zero (suc zero) → Type ℓ) (d d' : Dsp₀ op y) (p : d ≡ d')
+      (e : 𝒰fam op zero tt (Type ℓ, El₀ op) (y, d))
+      → edge-centre (y, d') (subst (𝒰fam op zero tt (Type ℓ, El₀ op)) (λ i. (y, p i)) e)
+        ≡ edge-centre (y, d) e
+  unfolding run start_of start advance assembled up
+  edge-centre-display y d d' p e =
+      path_j
+        (λ d' q.
+          edge-centre (y, d') (subst (𝒰fam op zero tt (Type ℓ, El₀ op)) (λ i. (y, q i)) e)
+          ≡ edge-centre (y, d) e)
+        (ap (edge-centre (y, d)) (subst_refl (𝒰fam op zero tt (Type ℓ, El₀ op)) {x = (y, d)} e)) p
+
+  -- A point of the edge relation in the coordinates used by edge-values.
+  pub edge-graph-back :
+      unfold run start_of start advance assembled up vertices₁ ordering t₁ w₁ in
+      (y : Tag zero (suc zero) → Type ℓ) (e : 𝒰₁ op y)
+      (l : Lb op (suc zero) tt (Type ℓ, El₀ op) (y, λ t. absurd (false≢true t.1)))
+      → let δ = (dsp-split y).0 ((edge-elements op (y, λ t. absurd (false≢true t.1))).0 l) in
+        e.0 l ≃ (
+          ((edge-equiv (y t₁) (y w₁)).0 ((back (vertices₁ (Type ℓ)) (𝒰₁ op) y).0 e)).lower δ.0.lower
+          ≡ δ.1.lower)
+  unfolding run start_of start advance assembled up vertices₁ ordering t₁ w₁
+  edge-graph-back y e l = comp_equiv (edge-graph (y, λ t. absurd (false≢true t.1)) e l) (
+      subst_equiv
+        (λ f.
+          let δ = (dsp-split y).0 ((edge-elements op (y, λ t. absurd (false≢true t.1))).0 l) in
+          f δ.0.lower ≡ δ.1.lower)
+        (sym (edge-equiv-back y e)))
+
+  -- Equivalently, pull the relation back to a given pair of elements.
+  pub edge-graph-at :
+      unfold run start_of start advance assembled up vertices₁ ordering t₁ w₁ in
+      (y : Tag zero (suc zero) → Type ℓ) (e : 𝒰₁ op y) (a : y t₁) (b : y w₁)
+      → let ψ = comp_equiv (edge-elements op (y, λ t. absurd (false≢true t.1))) (dsp-split y) in
+        e.0 ((equiv_to_iso ψ).inv (record { lower = a }, record { lower = b }))
+        ≃ (((edge-equiv (y t₁) (y w₁)).0 ((back (vertices₁ (Type ℓ)) (𝒰₁ op) y).0 e)).lower a ≡ b)
+  unfolding run start_of start advance assembled up vertices₁ ordering t₁ w₁ comp_iso
+  edge-graph-at y e a b =
+      let ψ = comp_equiv (edge-elements op (y, λ t. absurd (false≢true t.1))) (dsp-split y) in
+      let f = ((edge-equiv (y t₁) (y w₁)).0 ((back (vertices₁ (Type ℓ)) (𝒰₁ op) y).0 e)).lower in
+      comp_equiv
+        (edge-graph-back y e ((equiv_to_iso ψ).inv (record { lower = a }, record { lower = b })))
+        (subst_equiv (λ δ. f δ.0.lower ≡ δ.1.lower)
+          ((equiv_to_iso ψ).rinv (record { lower = a }, record { lower = b })))
+
+-- ── 5. Segal and completeness of 𝒰, given its triangles
+
+-- The triangles of 𝒰 over (f, h, g), in the order 01, 02, 12, as
+-- homotopies g ∘ f ≡ h of the corresponding functions.
+abbrev pub Triangles {ℓ} : Operation {ℓ + 1} → Type (ℓ + 1)
+Triangles op =
+    (x y z : Type ℓ) (f : A₁ op x y) (h : A₁ op x z) (g : A₁ op y z)
+    → A₂ op x y z f h g
+      ≃ Fun₂ x y z ((edge-equiv op x y).0 f) ((edge-equiv op x z).0 h) ((edge-equiv op y z).0 g)
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) (tri : Triangles op) where
+  -- Composition of functions: inner horns of 𝒰 have contractible fillers.
+  pub universe-segal : UniverseSegal₂ op
+  universe-segal = transfer-segal (Type ℓ) (A₁ op) Fun₁ (A₂ op) Fun₂ (edge-equiv op) tri fun-segal
+
+  -- Completeness: neutral edges are equivalences, and univalence.
+  pub universe-complete : UniverseComplete op
+  universe-complete =
+      transfer-complete (Type ℓ) (A₁ op) Fun₁ (A₂ op) Fun₂ (edge-equiv op) tri fun-complete

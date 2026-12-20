@@ -1,0 +1,246 @@
+-- sst.Cat.DisplayElements — elements of the universe's retained rows.
+-- q indexes the stage 2q+1, after the display q-cells. The next two
+-- updates use (q+1)-faces.
+from sst.Base.ColimitFacts use Π_precomp-equiv
+from sst.Cat.DisplayMasks use Addr, G, here, kit, odd-double, older, v, witness
+from sst.Cat.DisplayRows use W, drop, drop-base, drop-display, drop-res, res
+from sst.Cat.DisplaySlots use
+    A, D, E, J, K, L, N, S, indexed, normalise, restrict-square, restrict-value
+from sst.Cat.Refinement use empty
+from sst.Cat.Simplices use up
+from sst.Cat.Universe use El₀, Lb, Odd, mask, odd-up₂, qs, step, universe, up'
+from sst.Comparison.Equivs use subst_equiv, Π_equiv, Σ_over
+from sst.Placement.Iteration use run
+from sst.Placement.Refinement use double
+from sst.Placement.State use State
+from sst.Placement.Step use advance, assembled, masks
+from sst.Placement.Supply use Operation
+from sst.Tags.Columns use Tag, ◌∘◌
+from std.Bool use false
+from std.Equiv use
+    comp_equiv, comp_iso, equiv_to_iso, inv_equiv, Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.Logic use Lift
+from std.Nat use suc, zero, ℕ
+from std.Path use PathP, ap, from_path_p, refl, subst, sym, to_path_p, ◌∙◌, ◌≡◌
+
+odd-prop : (n : ℕ) → IsProp (Odd n)
+odd-prop zero x y = absurd x
+odd-prop (suc zero) x y = refl
+odd-prop (suc (suc n)) x y = odd-prop n x y
+
+abbrev pre {ℓ} :
+    {A B : Type ℓ} (P : B → Type ℓ) (e : A ≃ B) → ((b : B) → P b) ≃ ((a : A) → P (e.0 a))
+pre P e = (λ g a. g (e.0 a), Π_precomp-equiv P e)
+
+-- Change the input index of a normalised slot. This is where the path
+-- between composition in the run and composition of tags is used.
+mod _ {ℓ} {I : Type 0} (R : I → Type ℓ) {a b : I} (p : a ≡ b) {P Q : Type ℓ} (e : R a ≃ P)
+    (f : R b ≃ Q) where
+  pub retag : P ≃ Q
+  retag = comp_equiv (inv_equiv e) (comp_equiv (subst_equiv R p) f)
+
+  pub retag-β : (u : (i : I) → R i) → retag.0 (e.0 (u a)) ≡ f.0 (u b)
+  unfolding retag comp_iso subst_equiv
+  retag-β u =
+      ap f.0
+        (ap (subst R p) ((equiv_to_iso e).linv (u a)) ∙ from_path_p (λ i. R (p i)) λ i. u (p i))
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  abbrev pub w : (q : ℕ) → Odd (up' op zero (suc (double q)))
+  w q = witness op q zero
+
+  -- Group the steps in pairs to expose the phase by conversion.
+  unfoldable pub point : (q : ℕ) → (A op (double q) (w q)).H
+  unfolding run advance assembled
+  point zero = (Type ℓ, El₀ op)
+  point (suc q) = ((point q, E op (double q) (w q) (point q)), D op (double q) (w q) (point q))
+
+  paired : (q : ℕ) → unfold run in qs op (double q) ≡ (point q, false, record { lower = w q })
+  unfolding run advance assembled qs point witness odd-double up
+  paired zero = refl
+  paired (suc q) = ap (λ z. step op (suc (double q)) (step op (double q) z)) (paired q) ∙ λ i.
+      (point (suc q), false,
+        record {
+          lower =
+              odd-prop (up' op zero (suc (double (suc q)))) (odd-up₂ op (suc (double q)) zero (w q))
+                (w (suc q)) i;
+        })
+
+  pub actual : (q : ℕ) → universe op (suc (double q)) ≡ point q
+  unfolding universe
+  actual q i = (paired q i).0
+
+  abbrev pub st : (q : ℕ) → State {ℓ + 1} (masks (G op q))
+  st q = S op (double q) (w q) (point q)
+
+  abbrev pub Row : (q : ℕ) → Addr q → Type (ℓ + 1)
+  Row q x = (st q).bank.L (double x.i)
+
+  abbrev pub Elements : (q : ℕ) (x : Addr q) → Row q x → Type (ℓ + 1)
+  Elements q x = W (G op q) (st q) (v op q x.i)
+
+  pub matching : (q : ℕ) (b : Row q (here q))
+      → Elements q (here q) b ≡ Lb op (suc (double q)) (w q) (point q) b
+  matching q b = refl
+
+  abbrev pub face : (q : ℕ) (x y : Addr q) → Tag x.m y.m → Row q y → Row q x
+  face q x y s = (st q).bank.F (((kit op q).base x y).0 s)
+
+  abbrev pub restrict : (q : ℕ) (x y : Addr q) (s : Tag x.m y.m) {b : Row q y}
+      → Elements q y b
+      → Elements q x (face q x y s b)
+  restrict q x y s =
+      res (G op q) (st q) (v op q y.i) (v op q x.i) (((kit op q).display x y).0 s)
+        (((kit op q).base x y).0 s) ((kit op q).square x y s)
+
+  mod _ (q : ℕ) where
+    abbrev pub old : (y : Addr (suc q)) → Row (suc q) y → Row q (older y)
+    unfolding run point advance assembled
+    old y b = b.0.0
+
+    abbrev pub rel : (y : Addr (suc q)) (b : Row (suc q) y) (l : Tag (suc q) y.m)
+        → Elements q (here q) (face q (here q) (older y) l (old y b))
+        → Type ℓ
+    unfolding run point advance assembled
+    rel y b l = (b.0.1 (((kit op q).base (here q) (older y)).0 l)).0
+
+    abbrev pub Slot : (y : Addr (suc q)) (b : Row (suc q) y)
+        → Elements q (older y) (old y b)
+        → Tag (suc q) y.m
+        → Type (ℓ + 1)
+    Slot y b z l = Lift {ℓ, ℓ + 1} (rel y b l (restrict q (here q) (older y) l z))
+
+    unfoldable pub coordinates : (y : Addr (suc q)) (b : Row (suc q) y)
+        → Elements (suc q) y b
+          ≃ ((z : Elements q (older y) (old y b)) × ((l : Tag (suc q) y.m) → Slot y b z l))
+    unfolding run point advance assembled mask witness
+    coordinates y b =
+        indexed op (double q) (w q) (point q) (v op q (suc y.i)) ((kit op q).bij (here q) (older y))
+          (empty op (suc q) zero y.i) ((kit op q).display (here q) (older y))
+          ((kit op q).base (here q) (older y)).0 ((kit op q).square (here q) (older y)) b
+
+    abbrev pub previous : (y : Addr (suc q)) (b : Row (suc q) y)
+        → Elements (suc q) y b
+        → Elements q (older y) (old y b)
+    previous y b z = ((coordinates y b).0 z).0
+
+    mod _ (x y : Addr (suc q)) (s : Tag x.m y.m) (b : Row (suc q) y) where
+      abbrev pub c : Row (suc q) x
+      c = face (suc q) x y s b
+
+      abbrev pub below : Elements q (older y) (old y b) → Elements q (older x) (old x c)
+      unfolding run advance assembled point kit
+      below = restrict q (older x) (older y) s
+
+      abbrev n : ℕ
+      n = double q
+
+      abbrev X : (A op n (w q)).H
+      X = point q
+
+      abbrev a : (G op q).T (double (suc y.i)) (suc (double (suc y.i)))
+      a = v op q (suc y.i)
+
+      abbrev r : (G op q).T (double (suc x.i)) (suc (double (suc x.i)))
+      r = v op q (suc x.i)
+
+      abbrev d : (G op q).T (suc (double (suc x.i))) (suc (double (suc y.i)))
+      d = ((kit op q).display (older x) (older y)).0 s
+
+      abbrev t : (G op q).T (double (suc x.i)) (double (suc y.i))
+      t = ((kit op q).base (older x) (older y)).0 s
+
+      abbrev h : (G op q).comp d r ≡ (G op q).comp a t
+      h = (kit op q).square (older x) (older y) s
+
+      pub lower : (z : Elements (suc q) y b)
+          → previous x c (restrict (suc q) x y s z) ≡ below (previous y b z)
+      unfolding run point advance assembled kit mask witness coordinates indexed drop-display
+          drop-base comp_iso Σ_over Σ_cong_equiv_snd Σ_cong_equiv_fst
+      lower z =
+          ap (drop (G op q) (L op n (w q)) (st q) (E op n (w q) X) op r) (
+            drop-res (J op n (w q) X) (K op n (w q) X) (N op n (w q) X) (D op n (w q) X) op a r d t
+              h z)
+          ∙ drop-res (G op q) (L op n (w q)) (st q) (E op n (w q) X) op a r d t h
+              (drop (J op n (w q) X) (K op n (w q) X) (N op n (w q) X) (D op n (w q) X) op a z)
+
+      mod _ (l : Tag (suc q) x.m) where
+        abbrev pub Map : Elements q (older y) (old y b) → Type (ℓ + 1)
+        Map u = Slot y b u (s ∘ l) ≃ Slot x c (below u) l
+
+        abbrev j : (G op q).T zero (double (suc x.i))
+        j = ((kit op q).base (here q) (older x)).0 l
+
+        abbrev i : (G op q).T zero (double (suc y.i))
+        i = ((kit op q).base (here q) (older y)).0 (s ∘ l)
+
+        abbrev k : (G op q).T 1 (suc (double (suc x.i)))
+        k = ((kit op q).display (here q) (older x)).0 l
+
+        abbrev u : (G op q).T 1 (suc (double (suc y.i)))
+        u = ((kit op q).display (here q) (older y)).0 (s ∘ l)
+
+        abbrev align : u ≡ (G op q).comp d k
+        align = sym ((kit op q).display-comp (here q) (older x) (older y) s l)
+
+        abbrev hj : (G op q).comp k (v op q zero) ≡ (G op q).comp r j
+        hj = (kit op q).square (here q) (older x) l
+
+        abbrev hu : (G op q).comp u (v op q zero) ≡ (G op q).comp a i
+        hu = (kit op q).square (here q) (older y) (s ∘ l)
+
+        abbrev hi : (G op q).comp ((G op q).comp d k) (v op q zero) ≡ (G op q).comp a i
+        hi = sym (ap (λ m. (G op q).comp m (v op q zero)) align) ∙ hu
+
+        abbrev base-drop :
+            unfold run point advance assembled in
+            W (J op n (w q) X) (N op n (w q) X) a b.0 ≃ Elements q (older y) (old y b)
+        unfolding run point advance assembled
+        base-drop =
+            drop-base (G op q) (L op n (w q)) (st q) (E op n (w q) X) op a b.0
+              ((kit op q).bij (here q) (older y))
+
+        -- First before forgetting the uniquely determined base lifts.
+        at-lift :
+            unfold run point advance assembled in
+            (p : W (J op n (w q) X) (N op n (w q) X) a b.0) → Map (base-drop.0 p)
+        unfolding run point advance assembled drop-base kit
+        at-lift p =
+            comp_equiv
+              (retag (λ m. D op n (w q) X ((N op n (w q) X).bank.F m p.0)) align
+                (normalise op n (w q) X a u i hu b.0 p)
+                (normalise op n (w q) X a ((G op q).comp d k) i hi b.0 p))
+              (restrict-value op n (w q) X a r d t h k i j hi hj b p)
+
+        -- Descent along the base equivalence removes even the lift.
+        -- This equivalence depends only on the older fibre point.
+        pub slot : (p : Elements q (older y) (old y b)) → Map p
+        unfolding run point advance assembled
+        slot = (equiv_to_iso (pre Map base-drop)).inv at-lift
+
+        at-lift-β :
+            unfold run point advance assembled in
+            (p : W (J op n (w q) X) (N op n (w q) X) a b.0) → slot (base-drop.0 p) ≡ at-lift p
+        unfolding run point advance assembled slot
+        at-lift-β p = λ e. (equiv_to_iso (pre Map base-drop)).rinv at-lift e p
+
+        pub square : (z : Elements (suc q) y b)
+            → PathP
+                (λ e. Slot x c (lower z e) l)
+                (((coordinates x c).0 (restrict (suc q) x y s z)).1 l)
+                ((slot (previous y b z)).0 (((coordinates y b).0 z).1 (s ∘ l)))
+        unfolding run point advance assembled kit mask witness coordinates indexed lower
+            drop-display drop-base comp_iso Σ_over Σ_cong_equiv_snd Σ_cong_equiv_fst Π_equiv at-lift
+        square z =
+            let p =
+              drop (J op n (w q) X) (K op n (w q) X) (N op n (w q) X) (D op n (w q) X) op a z in
+            let P : 𝕀 → Type (ℓ + 1) = λ e. Slot x c (lower z e) l in
+            let g = restrict-value op n (w q) X a r d t h k i j hi hj b p in
+            let e = normalise op n (w q) X a u i hu b.0 p in
+            let f = normalise op n (w q) X a ((G op q).comp d k) i hi b.0 p in
+            to_path_p P (
+              from_path_p P (restrict-square op n (w q) X a r d t h k i j hi hj b z)
+              ∙ ap g.0 (
+                  sym
+                    (retag-β (λ m. D op n (w q) X ((N op n (w q) X).bank.F m p.0)) align e f z.0.1))
+              ∙ sym (ap (λ φ. φ.0 (e.0 (z.0.1 u))) (at-lift-β p)))

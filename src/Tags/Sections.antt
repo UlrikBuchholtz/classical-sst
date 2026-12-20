@@ -1,0 +1,141 @@
+-- sst.Tags.Sections — dependent sections on tags evaluated on
+-- representatives: an isomorphism I ≅ J turns
+-- sections over J into sections over I, and tags are represented by
+-- selections (increasing maps of vertex indices), either through the
+-- classified mask `write` or through the literal projection `direct`.
+
+from sst.Tags.Columns use Tag, edge02, edge03, face013, face023, id, ◌∘◌
+from sst.Tags.Finite use
+    Selection, by-read, direct, direct-write, read, read-compose, read-write, reading, selections,
+    write
+from std.Equiv use Iso
+from std.Nat use ℕ
+from std.Path use ap, from_path_p, fun_ext, refl, subst, subst⁻¹, subst⁻¹-subst, sym, ◌∙◌, ◌≡◌
+
+-- Dependent action on paths, stated with `subst`.
+pub apd {ℓ ℓ'} :
+    {A : Type ℓ} {D : A → Type ℓ'} (y : (a : A) → D a) {a b : A} (p : a ≡ b) → subst D p (y a) ≡ y b
+apd {D = D} y p = from_path_p (λ i. D (p i)) λ i. y (p i)
+
+mod _ {ℓ ℓ' ℓ''} {I : Type ℓ} {J : Type ℓ'} (e : Iso I J) (D : J → Type ℓ'') where
+  abbrev pub restrict : ((j : J) → D j) → (t : I) → D (e.fun t)
+  restrict u t = u (e.fun t)
+
+  pub extend : ((t : I) → D (e.fun t)) → (j : J) → D j
+  extend v j = subst D (e.rinv j) (v (e.inv j))
+
+  pub restrict-η : (u : (j : J) → D j) → extend (restrict u) ≡ u
+  unfolding extend
+  restrict-η u = fun_ext λ j. apd u (e.rinv j)
+
+  -- The two homotopies of e are arbitrary. Cancel extend by evaluating
+  -- at e.fun t and undoing the transport at that point.
+  undo : (t : I) → D (e.fun t) → D (e.fun t)
+  undo t z = subst (λ r. D (e.fun r)) (e.linv t) (subst⁻¹ D (e.rinv (e.fun t)) z)
+
+  cancel : (v : (t : I) → D (e.fun t)) (t : I) → undo t (extend v (e.fun t)) ≡ v t
+  unfolding undo extend
+  cancel v t =
+      ap (subst (λ r. D (e.fun r)) (e.linv t))
+        (subst⁻¹-subst D (e.rinv (e.fun t)) (v (e.inv (e.fun t))))
+      ∙ apd {D = λ r. D (e.fun r)} v (e.linv t)
+
+  pub restrict-β : (v : (t : I) → D (e.fun t)) → restrict (extend v) ≡ v
+  restrict-β v = fun_ext λ t.
+      sym (cancel (restrict (extend v)) t)
+      ∙ ap (λ z. undo t (z (e.fun t))) (restrict-η (extend v))
+      ∙ cancel v t
+
+  abbrev pub sections : Iso ((j : J) → D j) ((t : I) → D (e.fun t))
+  sections = record { fun = restrict; inv = extend; rinv = restrict-β; linv = restrict-η }
+
+abbrev pub compose : {p n t : ℕ} → Selection n t → Selection p n → Selection p t
+compose s u = (λ i. s.0 (u.0 i), λ i j q. s.1 _ _ (u.1 i j q))
+
+abbrev pub project : {p t : ℕ} → Selection p t → Tag p t
+project s = direct s.0 s.1
+
+abbrev pub evaluate {ℓ} : (p t : ℕ) (D : Tag p t → Type ℓ)
+    → Iso ((u : Tag p t) → D u) ((s : Selection p t) → D ((selections p t).fun s))
+evaluate p t D = sections (selections p t) D
+
+abbrev pub mask : {p t : ℕ} → Selection p t → Tag p t
+mask s = write s.0 s.1
+
+pub write-compose :
+    {p n t : ℕ} (s : Selection n t) (u : Selection p n) → mask (compose s u) ≡ mask s ∘ mask u
+write-compose s u = by-read _ _ λ j.
+    (λ k. read-write (compose s u).0 (compose s u).1 k j)
+    ∙ sym (
+        read-compose (mask s) (mask u) j
+        ∙ (λ k. read-write s.0 s.1 k (read (mask u) j))
+        ∙ ap s.0 λ k. read-write u.0 u.1 k j)
+
+-- The family sees the whole tag, including its coordinate tests.
+pub evaluate-compose {ℓ} :
+    {p n t : ℕ} (D : Tag p t → Type ℓ) (y : (l : Tag p t) → D l) (s : Selection n t)
+    (u : Selection p n)
+    → subst D (write-compose s u) ((evaluate p t D).fun y (compose s u))
+      ≡ (evaluate p n λ l. D (mask s ∘ l)).fun (λ l. y (mask s ∘ l)) u
+evaluate-compose D y s u = apd {D = D} y (write-compose s u)
+
+-- At variable dimensions use a path on the entire tag to pass between
+-- the projection representative and the classified mask.
+pub project-mask : {p t : ℕ} (s : Selection p t) → project s ≡ mask s
+project-mask s = direct-write s.0 s.1
+
+abbrev pub projections : (p t : ℕ) → Iso (Selection p t) (Tag p t)
+projections p t = record {
+  fun = project;
+  inv = (selections p t).inv;
+  rinv = λ l. project-mask ((selections p t).inv l) ∙ (selections p t).rinv l;
+  linv = λ s. ap (selections p t).inv (project-mask s) ∙ (selections p t).linv s;
+}
+
+abbrev pub at-projections {ℓ} : (p t : ℕ) (D : Tag p t → Type ℓ)
+    → Iso ((u : Tag p t) → D u) ((s : Selection p t) → D (project s))
+at-projections p t D = sections (projections p t) D
+
+pub at-mask {ℓ} : {p t : ℕ} (D : Tag p t → Type ℓ) (y : (l : Tag p t) → D l) (s : Selection p t)
+    → subst D (project-mask s) ((at-projections p t D).fun y s) ≡ (evaluate p t D).fun y s
+at-mask D y s = apd {D = D} y (project-mask s)
+
+pub project-compose : {p n t : ℕ} (s : Selection n t) (u : Selection p n)
+    → project (compose s u) ≡ project s ∘ project u
+project-compose s u =
+    project-mask (compose s u)
+    ∙ write-compose s u
+    ∙ sym (ap (λ z. z ∘ project u) (project-mask s) ∙ ap (λ z. mask s ∘ z) (project-mask u))
+
+pub at-composite {ℓ} :
+    {p n t : ℕ} (D : Tag p t → Type ℓ) (y : (l : Tag p t) → D l) (s : Selection n t)
+    (u : Selection p n)
+    → subst D (project-compose s u) ((at-projections p t D).fun y (compose s u))
+      ≡ (at-projections p n λ l. D (project s ∘ l)).fun (λ l. y (project s ∘ l)) u
+at-composite D y s u = apd {D = D} y (project-compose s u)
+
+-- Literal test: the projection of the
+-- identity selection is the identity tag by conversion.
+pub identity3 : project {p = 3} {t = 3} (λ j. j, λ _ _ q. q) ≡ id
+identity3 = refl
+
+mod _ {ℓ} (D : Tag 1 3 → Type ℓ) (y : (l : Tag 1 3) → D l) where
+  pub along : Tag 2 3 → Tag 1 3
+  along s = project ((selections 2 3).inv s) ∘ project ((selections 1 2).inv edge02)
+
+  pub composite013 :
+      along face013 ≡ project (compose ((selections 2 3).inv face013) ((selections 1 2).inv edge02))
+  unfolding along reading
+  composite013 = refl
+
+  pub through013 : D edge03
+  unfolding along reading
+  through013 = y (along face013)
+
+  pub through023 : D edge03
+  unfolding along reading
+  through023 = y (along face023)
+
+  pub shared : through013 ≡ through023
+  unfolding through013 through023
+  shared = refl

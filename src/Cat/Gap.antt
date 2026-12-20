@@ -1,0 +1,49 @@
+-- The missing facet imported from Columns is the base mask opposite 1.
+from sst.Cat.Columns use g
+from sst.Cat.ColumnsGrades use drop, size
+from sst.Cat.ColumnsHorns use labels
+from sst.Cat.DisplayMasks use Addr, dim, here, here-shape, initial-base, kit, older
+from sst.Cat.Displayed use le-prop, parity
+from sst.Cat.HornTags use d₁, δ₁
+from sst.Cat.UniverseHorns use s
+from sst.Placement.Iteration use run
+from sst.Placement.Refinement use double
+from sst.Placement.Supply use Operation
+from sst.Tags.Columns use Tag
+from std.HLevel use Σ_prop_path
+from std.Nat use suc, suc_inj, zero, ℕ
+from std.Path use PathP, ap, sym, ◌∙◌, ◌≡◌
+
+-- A line ending at δ₁ also starts there when its two dimensions
+-- vary together. Compare it with the literal line of projections.
+recover : {a b : ℕ} (p : a ≡ b) (t : Tag (suc a) (suc (suc a)))
+    → PathP (λ i. Tag (suc (p i)) (suc (suc (p i)))) t (δ₁ b)
+    → t ≡ δ₁ a
+recover {b = b} p t u j =
+    com 1 0 (i. Tag (suc (p i)) (suc (suc (p i)))) (δ₁ b) [ j = 0 ↦ i. u i | j = 1 ↦ i. δ₁ (p i) ]
+
+abbrev addr : (n d m : ℕ) → dim n d ≡ m → Addr n
+addr n d m p = record { i = d; m = m; shape = p }
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  -- Shift the residual index d with each step back to the initial
+  -- grades. The actual dimension m and both shape proofs stay fixed.
+  compare :
+      (n d m : ℕ) (p : dim n d ≡ suc m) (q : dim n (suc d) ≡ suc (suc m))
+      (t : (g op n 0).T d (suc d))
+      → PathP (λ i. (g op n i).T d (suc d)) t (d₁ op n d)
+      → t ≡ ((kit op n).base (addr n d (suc m) p) (addr n (suc d) (suc (suc m)) q)).0 (δ₁ m)
+  unfolding run g kit
+  compare zero d m p q t u =
+      let x = addr zero d (suc m) p in
+      let y = addr zero (suc d) (suc (suc m)) q in
+      let r = size d ∙ suc_inj p in
+      Σ_prop_path (λ _. le-prop (parity (double d)) (parity (double (suc d))))
+        (recover (size d) t.0 (λ i. vproj i (u i) (drop d (suc d)))
+          ∙ sym (
+              recover r (((kit op zero).base x y).0 (δ₁ m)).0
+                (initial-base op x y (δ₁ m) (ap suc r) (ap suc (ap suc r)))))
+  compare (suc n) d m p q t u = compare n (suc d) m p q t u
+
+  pub gap : (n : ℕ) → (s op n).gap ≡ ((kit op n).base (here n) (older (here (suc n)))).0 (δ₁ n)
+  gap n = compare n zero n (here-shape n) (here-shape (suc n)) (s op n).gap λ i. (labels op n i).gap

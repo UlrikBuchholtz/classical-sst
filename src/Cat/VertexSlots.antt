@@ -1,0 +1,109 @@
+-- sst.Cat.VertexSlots — restriction in the initial coordinates of
+-- DisplaySmall. Before the first display step the fibre of vertex
+-- lists is contractible: we can forget it even in the slot map.
+from sst.Base.ColimitFacts use Π_precomp-equiv
+from sst.Cat.DisplayElements use Elements, Row, face, point, restrict
+from sst.Cat.DisplayMasks use
+    Addr, G, display-vertex, display-vertex-comp, kit, v, vertex, vertex-bij
+from sst.Cat.DisplayRows use W, drop, slot-map, slot-square
+from sst.Cat.DisplaySmall use at, initial, initial-at
+from sst.Cat.Universe use El₀, law, 𝔾
+from sst.Comparison.Equivs use subst_equiv
+from sst.Placement.Iteration use run
+from sst.Placement.Refinement use double
+from sst.Placement.State use State
+from sst.Placement.Step use advance, assembled, masks
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use start, start_of
+from sst.Tags.Columns use Tag, ◌∘◌
+from std.Equiv use IsContr, comp_equiv, comp_iso, ◌≃◌
+from std.Logic use Lift
+from std.Nat use suc, zero
+from std.Path use ap, from_path_p, sym, ◌∙◌, ◌≡◌
+
+unfolding rows = (run, point, start_of, start, advance, assembled)
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  abbrev J : State {ℓ + 1} (masks (𝔾 op))
+  unfolding run
+  J = (run op (𝔾 op) (law op) zero).at (Type ℓ)
+
+  abbrev Lists : (x : Addr zero) → Row op zero x → Type (ℓ + 1)
+  unfolding rows
+  Lists x b = W (𝔾 op) J {a = suc (double x.i)} {m = suc (suc (double x.i))} (v op zero x.i) b.0
+
+  unique : (x : Addr zero) (b : Row op zero x) → IsContr (Lists x b)
+  unfolding rows
+  unique x b =
+      let g = (G op zero).act {d = double x.i} {m = suc (double x.i)} (v op zero x.i) in
+      Π_precomp-equiv (λ _. Type ℓ) (g, vertex-bij op x) b.0
+
+  abbrev Raw : (x : Addr zero) (b : Row op zero x)
+      → Lists x b
+      → (𝔾 op).T zero (suc (suc (double x.i)))
+      → Type (ℓ + 1)
+  unfolding rows
+  Raw x b w k = El₀ op (J.bank.F {d = zero} {m = suc (suc (double x.i))} k w.0)
+
+  -- Transport the chosen vertex along the projected fibre path.
+  norm : (x : Addr zero) (b : Row op zero x) (t : Tag zero x.m) (w : Lists x b)
+      → Raw x b w ((display-vertex op x).0 t) ≃ Lift {ℓ, ℓ + 1} (at op x b t)
+  unfolding rows display-vertex comp_iso
+  norm x b t w = subst_equiv (λ f. Lift {ℓ, ℓ + 1} (f ((vertex op x).0 t))) w.1
+
+  mod _ (x y : Addr zero) (s : Tag x.m y.m) (b : Row op zero y) (t : Tag zero x.m) where
+    abbrev c : Row op zero x
+    c = face op zero x y s b
+
+    abbrev P : Type (ℓ + 1)
+    P = Lift {ℓ, ℓ + 1} (at op y b (s ∘ t))
+
+    abbrev Q : Type (ℓ + 1)
+    Q = Lift {ℓ, ℓ + 1} (at op x c t)
+
+    abbrev d : (G op zero).T (suc (double x.i)) (suc (double y.i))
+    d = ((kit op zero).display x y).0 s
+
+    abbrev j : (G op zero).T (double x.i) (double y.i)
+    j = ((kit op zero).base x y).0 s
+
+    abbrev l : (𝔾 op).T zero (suc (suc (double x.i)))
+    l = (display-vertex op x).0 t
+
+    abbrev k : (𝔾 op).T zero (suc (suc (double y.i)))
+    unfolding rows
+    k = (𝔾 op).comp {k = zero} {d = suc (suc (double x.i))} {m = suc (suc (double y.i))} d l
+
+    abbrev align : k ≡ (display-vertex op y).0 (s ∘ t)
+    unfolding rows
+    align = display-vertex-comp op x y s t
+
+    -- The raw input is indexed by the composite display mask.
+    inside : (w : Lists y b) → Raw y b w k ≃ P
+    inside w = comp_equiv (subst_equiv (Raw y b w) align) (norm y b (s ∘ t) w)
+
+    at-list : Lists y b → P ≃ Q
+    unfolding rows
+    at-list =
+        slot-map (𝔾 op) (law op) J (El₀ op) op {m = suc (double y.i)} {d = suc (double x.i)}
+          (v op zero y.i) (v op zero x.i) d j ((kit op zero).square x y s) l b (λ _. P) (λ _. Q)
+          inside (norm x c t)
+
+    pub slot :
+        Lift {ℓ, ℓ + 1} (at op y b (s ∘ t)) ≃ Lift {ℓ, ℓ + 1} (at op x (face op zero x y s b) t)
+    slot = at-list (unique y b).0
+
+    pub square : (z : Elements op zero y b)
+        → (initial op x (face op zero x y s b)).0 (restrict op zero x y s z) t
+          ≡ slot.0 ((initial op y b).0 z (s ∘ t))
+    unfolding rows display-vertex comp_iso norm subst_equiv inside slot at-list
+    square z =
+        let w = drop (𝔾 op) (law op) J (El₀ op) op {m = suc (double y.i)} (v op zero y.i) z in
+        initial-at op x c (restrict op zero x y s z) t
+        ∙ slot-square (𝔾 op) (law op) J (El₀ op) op {m = suc (double y.i)} {d = suc (double x.i)}
+            (v op zero y.i) (v op zero x.i) d j ((kit op zero).square x y s) l b (λ _. P) (λ _. Q)
+            inside (norm x c t) z
+        ∙ ap (at-list w).0 (
+            ap (norm y b (s ∘ t) w).0 (from_path_p (λ i. Raw y b w (align i)) λ i. z.0.1 (align i))
+            ∙ sym (initial-at op y b z (s ∘ t)))
+        ∙ ap (λ u. (at-list u).0 ((initial op y b).0 z (s ∘ t))) ((unique y b).1 w)

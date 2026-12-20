@@ -1,0 +1,167 @@
+-- sst.Cat.UniverseSlots — compare the two ways of selecting a displayed
+-- edge of a triangle: restrict first to the edge, or first to the base.
+
+from sst.Cat.Simplices use L, R, up
+from sst.Cat.Universe use
+    Dsp₀, El₀, cast-bits, cast-checks, cast-row, edge-elements-refl, law, le-odd, mask, qs,
+    same-tag, tb, tri-edge, tri-edge-path, universe, 𝒰fam, 𝒰₁, 𝔾
+from sst.Cat.UniverseProps use
+    dsp-split, edge-centre, edge-equiv, edge-equiv-back, edge-graph, lift-equiv, t₁, w₁
+from sst.Comparison.CentreGeneric use vertex-path, v₁, π₀
+from sst.Comparison.CentreTests use disp
+from sst.Comparison.Equivs use back, subst_equiv, ×_equiv
+from sst.Comparison.Faces use edge-values, triangle-vertices, vertices₁
+from sst.Placement.Iteration use M, run
+from sst.Placement.Step use advance, assembled
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use literal, start, start_of
+from sst.Tags.Columns use Tag, ◌∘◌
+from sst.Tags.Fin use first, next
+from sst.Tags.Tuples use ordering, tag
+from std.Bool use Bool-set, true
+from std.Equiv use comp_equiv, ◌≃◌
+from std.Nat use suc, ℕ
+from std.Path use ap, path_j, refl, subst, subst_refl, sym, ◌∙◌, ◌≡◌
+
+-- Naturality of a dependent map over f.
+natural {a b c d} :
+    {A : Type a} {B : Type b} (f : A → B) (P : A → Type c) (Q : B → Type d)
+    (g : (x : A) → P x → Q (f x)) (x : A) (u : P x) (y : A) (p : x ≡ y)
+    → subst Q (ap f p) (g x u) ≡ g y (subst P p u)
+natural f P Q g x u y p =
+    path_j (λ y q. subst Q (ap f q) (g x u) ≡ g y (subst P q u))
+      (subst_refl Q {x = f x} (g x u) ∙ sym (ap (g x) (subst_refl P u))) p
+
+pub unfolding rows = (run, start_of, start, advance, assembled, up, universe, qs)
+
+pub unfolding vertical = (mask, same-tag, cast-bits, cast-checks, cast-row, le-odd)
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  abbrev B : Type (ℓ + 1)
+  unfolding run
+  B = M op (𝔾 op) (law op) 1 (Type ℓ, El₀ op)
+
+  abbrev E : B → Type (ℓ + 1)
+  unfolding rows
+  E = 𝒰fam op 0 tt (Type ℓ, El₀ op)
+
+  abbrev Maps : (Tag 0 1 → Type ℓ) → Type ℓ
+  Maps y = y t₁ → y w₁
+
+  centre-constant :
+      unfold rows in
+      (y : Tag 0 1 → Type ℓ) (d d' : Dsp₀ op y) (p : ◌≡◌ {A = B} (y, d) (y, d'))
+      → (λ i. (p i).0) ≡ refl
+      → (e : E (y, d)) → edge-centre op (y, d') (subst E p e) ≡ edge-centre op (y, d) e
+  unfolding rows
+  centre-constant y d d' p h e =
+      sym (natural (λ z. z.0) E Maps (edge-centre op) (y, d) e (y, d') p)
+      ∙ ap (λ q. subst Maps q (edge-centre op (y, d) e)) h
+      ∙ subst_refl Maps {x = y} (edge-centre op (y, d) e)
+
+  -- A displayed triangle with base edges, before adjoining their displays.
+  abbrev pub Row : Type (ℓ + 1)
+  Row = L op (𝔾 op) (law op) 2 (universe op 2) 2
+
+  abbrev raw : unfold rows in (x : Row) (t : Tag 1 2) → Maps λ v. x.0.0 (t ∘ v)
+  unfolding rows
+  raw x t = edge-centre op _ (x.1 (t, refl))
+
+  -- In F⁺ the new edge is transported along v₁. Its centre is unchanged;
+  -- the decoration on the composite tag is uniquely determined.
+  centre-slot :
+      unfold rows in
+      (x : Row) (d : ℕ) (s : (𝔾 op).T (suc (suc d)) 4) (l : (𝔾 op).T 1 (suc (suc d)))
+      → edge-centre op _ ((R op (𝔾 op) (law op) 2 (universe op 2) {d = d} {m = 2} s x).1 l)
+        ≡ raw x (s.0 ∘ l.0)
+  unfolding rows
+  centre-slot x d s l =
+      let V = v₁ disp (law op) op (Type ℓ) (op (Type ℓ)).0 (op (Type ℓ)).1 (El₀ op) in
+      let p = V.0 (record { m = 3; d = suc d; s = s; l = l }, x.0) in
+      let t = (𝔾 op).comp {k = 1} {d = suc (suc d)} {m = 4} s l in
+      centre-constant (λ v. x.0.0 (t.0 ∘ v)) _ _ p
+        (vertex-path disp (law op) op (Type ℓ) (op (Type ℓ)).0 (op (Type ℓ)).1 (El₀ op) {d = suc d}
+          {m = 3} x.0 s l)
+        (x.1 t)
+      ∙ ap (λ q. edge-centre op _ (x.1 (t.0, q))) (Bool-set true true t.1 refl)
+
+  -- The actual edge of the base triangle, in the coordinates of tb.
+  abbrev pub base : Row → L op (𝔾 op) (law op) 2 (universe op 2) 1
+  unfolding rows
+  base x = R op (𝔾 op) (law op) 2 (universe op 2) {d = 1} {m = 2} (mask op 3 0 tt) x
+
+  abbrev pub ordered-map :
+      unfold rows in
+      (b : L op (𝔾 op) (law op) 2 (universe op 2) 1) (t : Tag 1 2) → Maps λ v. b.0.0 (t ∘ v)
+  unfolding rows vertices₁ ordering t₁ w₁
+  ordered-map b t =
+      let y = λ (v : Tag 0 1). b.0.0 (t ∘ v) in
+      ((edge-equiv op (y t₁) (y w₁)).0
+        ((back (vertices₁ (Type ℓ)) (𝒰₁ op) y).0 (tri-edge op b.0 t (b.1 (t, refl))))).lower
+
+  base-centre : unfold rows vertical in (x : Row) (t : Tag 1 2) → ordered-map (base x) t ≡ raw x t
+  unfolding rows vertical vertices₁ ordering t₁ w₁ tri-edge tri-edge-path
+  base-centre x t =
+      let b = base x in
+      let y = λ (v : Tag 0 1). b.0.0 (t ∘ v) in
+      edge-equiv-back op y (tri-edge op b.0 t (b.1 (t, refl)))
+      ∙ centre-constant y _ _ (tri-edge-path op b.0 t) refl (b.1 (t, refl))
+      ∙ centre-slot x 1 (mask op 3 0 tt) (t, refl)
+
+  abbrev face : Row → Tag 1 2 → M op (𝔾 op) (law op) 2 (universe op 2)
+  unfolding rows
+  face x t = R op (𝔾 op) (law op) 2 (universe op 2) {d = 0} {m = 2} (t, refl) x
+
+  -- The two endpoints of the displayed edge. Vary the startup move
+  -- before evaluating the display, so that its vertex list stays fixed.
+  endpoint :
+      unfold rows in
+      (x : Row) (t : Tag 1 2) (v : Tag 0 1) → (face x t).0.1 (v, refl) ≡ x.0.1 (t ∘ v, refl)
+  unfolding rows literal
+  endpoint x t v =
+      let π = π₀ disp (law op) op (Type ℓ) (op (Type ℓ)).0 (op (Type ℓ)).1 (El₀ op) in
+      let k = (𝔾 op).comp {k = 0} {d = 2} {m = 4} (t, refl) (v, refl) in
+      (λ i.
+        subst (El₀ op) ((π i).0 (record { m = 4; d = 2; s = (t, refl); l = (v, refl) }, x.0.0))
+          (x.0.1 k))
+      ∙ subst_refl (El₀ op) {x = λ w. x.0.0 (k.0 ∘ w)} (x.0.1 k)
+      ∙ ap (λ q. x.0.1 (k.0, q)) (Bool-set true true k.1 refl)
+
+  abbrev pub Slot : Row → Tag 1 2 → Type (ℓ + 1)
+  unfolding rows
+  Slot x t = (universe op 3).1 (face x t)
+
+  -- The graph is small. The source for edge 12 is vertex 1.
+  pub slot-graph :
+      unfold rows vertical ordering vertices₁ t₁ w₁ in
+      (x : Row) (t : Tag 1 2)
+      → Slot x t
+        ≃ (ordered-map (base x) t (x.0.1 (t ∘ t₁, refl)).lower ≡ (x.0.1 (t ∘ w₁, refl)).lower)
+  unfolding rows vertical ordering vertices₁ t₁ w₁ dsp-split
+  slot-graph x t =
+      let z = face x t in
+      let e = z.1 (mask op 1 0 tt) in
+      let f = edge-centre op _ e in
+      comp_equiv (lift-equiv (e.0 (z.0, refl))) (
+        comp_equiv (edge-graph op _ e (z.0, refl)) (
+          comp_equiv
+            (subst_equiv (λ δ. f (δ (t₁, refl)).lower ≡ (δ (w₁, refl)).lower)
+              (edge-elements-refl op z.0))
+            (subst_equiv (λ P. P)
+              ((λ i. f (endpoint x t t₁ i).lower ≡ (endpoint x t w₁ i).lower)
+                ∙ ap (λ g. g (x.0.1 (t ∘ t₁, refl)).lower ≡ (x.0.1 (t ∘ w₁, refl)).lower)
+                    (centre-slot x 0 (t, refl) (mask op 1 0 tt) ∙ sym (base-centre x t))))))
+
+  -- Check the shifted source against the last edge of the actual
+  -- ordered boundary, for any extension u over the base row.
+  pub edge12 :
+      unfold rows vertical ordering vertices₁ t₁ w₁ tb triangle-vertices in
+      (x : Row)
+      (u : (s : (𝔾 op).T 2 3)
+        → (universe op 3).1 (R op (𝔾 op) (law op) 2 (universe op 2) {d = 0} {m = 1} s (base x)))
+      → let β = (tb op).0 (base x, u) in
+        Slot x (tag (next (next first))) ≃ (
+          ((edge-equiv op β.0.1.0 β.0.1.1).0 β.1.1.1).lower (x.0.1 (tag (next first), refl)).lower
+          ≡ (x.0.1 (tag (next (next first)), refl)).lower)
+  unfolding rows vertical ordering vertices₁ t₁ w₁ tb triangle-vertices edge-values ×_equiv
+  edge12 x u = slot-graph x (tag (next (next first)))

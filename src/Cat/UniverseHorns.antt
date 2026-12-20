@@ -1,0 +1,92 @@
+-- sst.Cat.UniverseHorns — apply the fresh-slot theorem to the actual
+-- displayed point and the partition imported from Columns. The two
+-- inputs are supplied by DisplayReads and DisplayTransfer.
+
+from sst.Cat.Columns use compare, g
+from sst.Cat.ColumnsHorns use DisplayHorns, Partition, labels
+from sst.Cat.DisplayElements use Row, point, st, w
+from sst.Cat.DisplayMasks use Addr, G, here, kit, older, v, witness
+from sst.Cat.DisplaySlots use E
+from sst.Cat.DisplaySmall use First, fibre
+from sst.Cat.FreshSlots use H, Reads, contract
+from sst.Cat.HornTags use K
+from sst.Cat.Refinement use empty
+from sst.Cat.Universe use mask
+from sst.Placement.Iteration use run
+from sst.Placement.Refinement use double
+from sst.Placement.Step use advance, assembled
+from sst.Placement.Supply use Operation
+from std.Equiv use IsContr, IsEquiv, comp_equiv, comp_iso, equiv_to_iso, inv_equiv, ◌≃◌
+from std.Nat use suc, ℕ
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  mod _ (n : ℕ) where
+    abbrev x : Addr n
+    x = here n
+
+    abbrev y : Addr n
+    y = older (here (suc n))
+
+    abbrev Base : Type 0
+    Base = (G op n).T 0 2
+
+    abbrev Display : Type 0
+    Display = (G op n).T 1 3
+
+    abbrev pub s : Partition {ℓ + 1} (K n 0 0) Base
+    s = labels op n 0
+
+    -- Match by going through the common tag. Keep the path for the
+    -- round trip on base masks in the commutation square.
+    abbrev pub j : Base ≃ Display
+    j = comp_equiv (inv_equiv ((kit op n).base x y)) ((kit op n).display x y)
+
+    pub square : (t : Base) → (G op n).comp (j.0 t) (v op n 0) ≡ (G op n).comp (v op n 1) t
+    unfolding comp_iso
+    square t =
+        let e = equiv_to_iso ((kit op n).base x y) in
+        (kit op n).square x y (e.inv t) ∙ ap ((G op n).comp (v op n 1)) (e.rinv t)
+
+    abbrev bij : IsEquiv ((G op n).comp {k = 0} (v op n 1))
+    bij = (kit op n).bij x y
+
+    abbrev void : (G op n).T 1 2 → ⊥
+    unfolding run
+    void = empty op (suc n) 0 0
+
+    mod _ (b : Row op n y) where
+      abbrev Face : Base → Row op n x
+      Face t = (st op n).bank.F t b
+
+      abbrev pub Cell : Base → Type (ℓ + 1)
+      Cell t = E op (double n) (w op n) (point op n) (Face t)
+
+      abbrev pub Fixed : Type (ℓ + 1)
+      Fixed = ((i : K n 0 0) → Cell (s.both i)) × Cell s.tail
+
+      abbrev pub Compatible : Fixed → Type (ℓ + 1)
+      unfolding run mask witness
+      Compatible u =
+          Reads op (double n) (w op n) (point op n) (w op (suc n)) bij void j square b (K n 0 0) s u
+
+      abbrev pub Contracts : Fixed → Type (ℓ + 1)
+      unfolding run mask witness
+      Contracts u =
+          (a : First op n (Face s.gap))
+          → IsContr (
+              H op (double n) (w op n) (point op n) (w op (suc n)) bij void j square b (K n 0 0) s u
+                a)
+
+  abbrev pub FirstReads : Type (ℓ + 1)
+  FirstReads = (n : ℕ) (b : Row op n (y n)) (u : Fixed n b) → Compatible n b u
+
+  abbrev pub DisplayContractions : Type (ℓ + 1)
+  DisplayContractions = (n : ℕ) (b : Row op n (y n)) (u : Fixed n b) → Contracts n b u
+
+  pub horns : FirstReads → DisplayContractions → DisplayHorns op
+  unfolding run mask witness advance assembled point compare g
+  horns read c n b u =
+      let f = fibre op n (Face n b (s n).gap) in
+      contract op (double n) (w op n) (point op n) (w op (suc n)) (bij n) (void n) (j n) (square n)
+        b (K n 0 0) (s n) u (λ a. (f a).0) (λ a. (f a).1) (read n b u).0 (read n b u).1 (c n b u)

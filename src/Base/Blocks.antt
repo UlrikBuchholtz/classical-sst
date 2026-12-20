@@ -1,0 +1,128 @@
+-- sst.Base.Blocks — a colimit is contractible when, from every stage n, the
+-- composite of a block of 1 + extra n transitions is (specified) constant.
+-- Runs of transitions are indexed at both ends, so no arithmetic on stage
+-- numbers enters the proof.
+
+from sst.Base.Sequential use SeqColim, SeqColim-htpy, SeqDiagram, glue, slide, ι
+from std.Equiv use IsContr
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, refl, refl_∙, sym, ∙_assoc, ∙_refl, ◌∙◌, ◌≡◌
+
+-- A run of transitions from stage n to stage t.
+pub data Run : ℕ → ℕ → Type 0 where
+  stay : {n : ℕ} → Run n n
+  step : {n t : ℕ} → Run (suc n) t → Run n t
+
+pub end : ℕ → ℕ → ℕ
+end n zero = n
+end n (suc r) = end (suc n) r
+
+unfoldable pub steps : (n r : ℕ) → Run n (end n r)
+unfolding end
+steps n zero = stay
+steps n (suc r) = step (steps (suc n) r)
+
+pub append : {n t w : ℕ} → Run n t → Run t w → Run n w
+append stay b = b
+append (step a) b = step (append a b)
+
+mod _ {ℓ} (D : SeqDiagram {ℓ}) (extra : ℕ → ℕ) where
+  abbrev target : ℕ → ℕ
+  target n = end (suc n) (extra n)
+
+  abbrev block : (n : ℕ) → Run n (target n)
+  block n = step (steps (suc n) (extra n))
+
+  -- The composite of the transitions of a run.
+  unfoldable pub act : {n t : ℕ} → Run n t → D.obj n → D.obj t
+  act stay x = x
+  act {n = n} (step a) x = act a (D.map n x)
+
+  -- The selected stages: 0, then the target of each block.
+  abbrev u : ℕ → ℕ
+  u zero = zero
+  u (suc n) = target (u n)
+
+  -- Drop the first step of a, then run the block at its end.
+  cut : {n t : ℕ} → Run n t → Run (suc n) (target t)
+  cut {n = n} stay = steps (suc n) (extra n)
+  cut {t = t} (step a) = append a (block t)
+
+  prefix : (n : ℕ) → Run n (u n)
+  prefix zero = stay
+  prefix (suc n) = cut (prefix n)
+
+  abbrev h : (n : ℕ) (x : D.obj n) → ◌≡◌ {A = SeqColim D} (ι n x) (ι (suc n) (D.map n x))
+  h n x = λ i. glue n x i
+
+  walk : {n t : ℕ} (a : Run n t) (x : D.obj n) → ◌≡◌ {A = SeqColim D} (ι n x) (ι t (act a x))
+  unfolding act
+  walk stay x = refl
+  walk {n = n} (step a) x = h n x ∙ walk a (D.map n x)
+
+  mod _ (c : (n : ℕ) → D.obj (target n)) (p : (n : ℕ) (x : D.obj n) → act (block n) x ≡ c n) where
+    abbrev z : SeqColim D
+    z = ι (target zero) (c zero)
+
+    abbrev Paths : ℕ → Type ℓ
+    Paths n = (x : D.obj n) → ι n x ≡ z
+
+    -- Carry paths out to the fixed point z, so that both splits of a run
+    -- have literally the same endpoints, even at a variable run.
+    follow : {n t : ℕ} → Run n t → Paths t → Paths n
+    follow stay v x = v x
+    follow {n = n} (step a) v x = h n x ∙ follow a v (D.map n x)
+
+    follow_eq :
+        {n t : ℕ} (a : Run n t) (v : Paths t) (x : D.obj n) → follow a v x ≡ walk a x ∙ v (act a x)
+    unfolding follow walk act
+    follow_eq stay v x = sym (refl_∙ (v x))
+    follow_eq {n = n} (step a) v x =
+        ap (λ q. h n x ∙ q) (follow_eq a v (D.map n x))
+        ∙ sym (∙_assoc (h n x) (walk a (D.map n x)) (v (act a (D.map n x))))
+
+    split : {n t w : ℕ} (a : Run n t) (b : Run t w) (v : Paths t) (r : Paths w)
+        → ((y : D.obj t) → v y ≡ follow b r y)
+        → (x : D.obj n) → follow a v x ≡ follow (append a b) r x
+    unfolding follow append
+    split stay b v r e x = e x
+    split {n = n} (step a) b v r e x = ap (λ q. h n x ∙ q) (split a b v r e (D.map n x))
+
+    first : {n t : ℕ} (a : Run n t) (v : Paths (target t)) (x : D.obj n)
+        → follow (append a (block t)) v x ≡ h n x ∙ follow (cut a) v (D.map n x)
+    unfolding follow append cut
+    first stay v x = refl
+    first (step a) v x = refl
+
+    -- Contract the selected stages inside the original colimit.
+    d : (n : ℕ) (x : D.obj n) → ◌≡◌ {A = SeqColim D} (ι n x) (ι (target n) (c n))
+    d n x = walk (block n) x ∙ ap (ι (target n)) (p n x)
+
+    r : (k : ℕ) → ◌≡◌ {A = SeqColim D} (ι (u (suc k)) (c (u k))) z
+    r zero = refl
+    r (suc k) = sym (d (u (suc k)) (c (u k))) ∙ r k
+
+    selected : (k : ℕ) → Paths (u k)
+    selected k x = d (u k) x ∙ r k
+
+    compatible-block :
+        (k : ℕ) (x : D.obj (u k)) → selected k x ≡ follow (block (u k)) (selected (suc k)) x
+    unfolding selected d r
+    compatible-block k x =
+        ∙_assoc (walk (block (u k)) x) (ap (ι (target (u k))) (p (u k) x)) (r k)
+        ∙ ap (λ w. walk (block (u k)) x ∙ w)
+            (slide (ι (target (u k))) (d (target (u k))) (p (u k) x) (r k))
+        ∙ sym (follow_eq (block (u k)) (selected (suc k)) x)
+
+    H : (n : ℕ) → Paths n
+    H n = follow (prefix n) (selected n)
+
+    compatible : (n : ℕ) (x : D.obj n) → H n x ≡ h n x ∙ H (suc n) (D.map n x)
+    unfolding H prefix
+    compatible n x =
+        split (prefix n) (block (u n)) (selected n) (selected (suc n)) (compatible-block n) x
+        ∙ first (prefix n) (selected (suc n)) x
+
+    pub null_blocks→contr : IsContr (SeqColim D)
+    null_blocks→contr =
+        (z, SeqColim-htpy (λ y. y) (λ y. z) H λ n x. ∙_refl (H n x) ∙ compatible n x)

@@ -1,0 +1,186 @@
+-- sst.Base.FiniteJoins — both patterns of the finite-join criterion,
+-- using the orbit comparison of sst.Base.Orbit.
+--
+-- Fix the point x₀ and the data. Put r₀ = 1, r_{n+1} = 2 r_n + 1 and
+-- L_n = J_{r_n}(X_n), with transitions f over m that apply m to the path
+-- labels and insert on the left (`lab`). The binary maps lift to
+-- G : L × L → L_{n+1} by pairing the labels (`lift2`); every lift ends in a
+-- left insertion, so the free homotopies of the pattern lift
+-- (sst.Base.Joins.lift-path). Each f then factors through δ₁ after suspension
+-- (sst.Base.FiniteJoinsLoops), the composite of the r_n transitions from L_n
+-- through δ_{r_n}, which is null on L_n (sst.Base.FiniteJoinsNull), so colim L
+-- is acyclic (sst.Base.FiniteJoinsDec). Every orbit of the labels is
+-- contractible (its transitions are null by glue, after moving to the base
+-- point by connectedness), so colim L ≃ colim X by the orbit comparison.
+
+from sst.Base.Acyclic use IsAcyclic, acyclic-equiv
+from sst.Base.Blocks use steps
+from sst.Base.Connected use IsConnected
+from sst.Base.Criterion use
+    FiniteJoinCriterion, FiniteJoinCriterion-i, FiniteJoinCriterion-ii, Pattern-i, Pattern-ii, pt
+from sst.Base.FiniteJoinsDec use Dec, block, dec-null→acyclic, lev
+from sst.Base.FiniteJoinsLoops use dec1-i, dec1-ii
+from sst.Base.FiniteJoinsNull use M, Ptd, diagL, null-J, Ω
+from sst.Base.Joins use E, E-map, J-pt, Join-map, ins, jglue, jinl, jinr, lift-path, pair, plus, rfl
+from sst.Base.Orbit use L, O, Ob, mp, orbit-comparison, π
+from sst.Base.Sequential use SeqColim, SeqDiagram, null_transitions→contr
+from std.Equiv use IsContr, IsContr-prop
+from std.Logic use ∥∥₁_elim
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ── Arithmetic of the heights
+
+pub plus-zero : (e : ℕ) → plus e zero ≡ e
+plus-zero zero = refl
+plus-zero (suc e) = ap suc (plus-zero e)
+
+pub plus-suc : (e k : ℕ) → plus e (suc k) ≡ suc (plus e k)
+plus-suc zero k = refl
+plus-suc (suc e) k = ap suc (plus-suc e k)
+
+-- The heights r_n = suc (extra n): r₀ = 1, r_{n+1} = 2 r_n + 1.
+abbrev pub extra : ℕ → ℕ
+extra zero = zero
+extra (suc n) = plus (suc (extra n)) (suc (extra n))
+
+abbrev pub rr : ℕ → ℕ
+rr n = suc (extra n)
+
+pub lev-steps : (m e k : ℕ) → lev (steps m e) k ≡ plus e k
+unfolding lev steps
+lev-steps m zero k = refl
+lev-steps m (suc e) k = lev-steps (suc m) e (suc k) ∙ plus-suc e k
+
+-- The block from n has r_n transitions.
+pub lev-block : (n : ℕ) → lev (block extra n) zero ≡ rr n
+unfolding lev
+lev-block n =
+    lev-steps (suc n) (extra n) (suc zero) ∙ plus-suc (extra n) zero ∙ ap suc (plus-zero (extra n))
+
+-- ── Labels
+
+mod _ {ℓ} {P : Type ℓ} where
+  E-map-rfl : {Q : Type ℓ} (r : ℕ) (h : P → Q) (a : P) → E-map r h (rfl r a) ≡ rfl r (h a)
+  unfolding E-map rfl Join-map
+  E-map-rfl zero h a = refl
+  E-map-rfl (suc r) h a = ap jinl (E-map-rfl r h a)
+
+  ins-rfl : (k q : ℕ) (a : P) → ins k (rfl q a) ≡ rfl (plus k q) a
+  unfolding ins rfl
+  ins-rfl zero q a = refl
+  ins-rfl (suc k) q a = ap jinl (ins-rfl k q a)
+
+mod _ {κ} (X : SeqDiagram {κ}) (x₀ : X.obj zero) where
+  -- The labels A_n(x) = E_{r_n}(*_n ≡ x) and their transitions.
+  abbrev pub A : (n : ℕ) → X.obj n → Type κ
+  A n x = E (rr n) (pt X x₀ n ≡ x)
+
+  abbrev pub lab : (n : ℕ) (x : X.obj n) → A n x → A (suc n) (X.map n x)
+  lab n x e = jinl (ins (rr n) (E-map (rr n) (ap (X.map n)) e))
+
+  -- The diagram L_n = J_{r_n}(X_n), its points and transitions.
+  abbrev pub LL : SeqDiagram {κ}
+  LL = L X A lab
+
+  abbrev pub lpt : (n : ℕ) → LL.obj n
+  lpt n = J-pt (rr n) (pt X x₀ n)
+
+  pub f-pt : (n : ℕ) → LL.map n (lpt n) ≡ lpt (suc n)
+  unfolding rfl
+  f-pt n = λ i. (pt X x₀ (suc n),
+      jinl
+        ((ap (ins (rr n)) (E-map-rfl (rr n) (ap (X.map n)) refl) ∙ ins-rfl (rr n) (rr n) refl) i))
+
+  -- The lift of a binary map with a pointing.
+  pub lift2 : (n : ℕ) (B : X.obj n → X.obj n → X.obj (suc n))
+      → B (pt X x₀ n) (pt X x₀ n) ≡ pt X x₀ (suc n)
+      → LL.obj n
+      → LL.obj n
+      → LL.obj (suc n)
+  lift2 n B B-pt u v = (B u.0 v.0,
+      jinl (
+        E-map (plus (rr n) (rr n))
+          (λ (w : (pt X x₀ n ≡ u.0) × (pt X x₀ n ≡ v.0)). sym B-pt ∙ ap₂ B w.0 w.1)
+          (pair (rr n) u.1 v.1)))
+
+  -- Any base path lifts between such points.
+  abbrev lp :
+      (n : ℕ) {y y' : X.obj (suc n)} (p : y ≡ y') (a : E (plus (rr n) (rr n)) (pt X x₀ (suc n) ≡ y))
+      (b : E (plus (rr n) (rr n)) (pt X x₀ (suc n) ≡ y'))
+      → ◌≡◌ {A = LL.obj (suc n)} (y, jinl a) (y', jinl b)
+  lp n p a b = lift-path (pt X x₀ (suc n)) (plus (rr n) (rr n)) p a b
+
+  -- Each transition factors through δ₁, from either pattern.
+  pub dec1-from-i : (n : ℕ) → Pattern-i X x₀ n → Dec (lpt n) (lpt (suc n)) (suc zero) (LL.map n)
+  unfolding lift2
+  dec1-from-i n d =
+      dec1-i (lpt n) (lpt (suc n)) (LL.map n) (f-pt n) (lift2 n d.B d.B-pt)
+        (λ u. lp n (d.l~m u.0) _ _) λ u. lp n (d.d~r u.0) _ _
+
+  pub dec1-from-ii : (n : ℕ) → Pattern-ii X x₀ n → Dec (lpt n) (lpt (suc n)) (suc zero) (LL.map n)
+  unfolding lift2
+  dec1-from-ii n d =
+      dec1-ii (lpt n) (lpt (suc n)) (LL.map n) (f-pt n) (lift2 n d.H d.H-pt) (lift2 n d.K d.K-pt)
+        (λ u. lp n (d.Hl~Hr u.0) _ _) (λ u. lp n (d.Hr~Hd u.0) _ _) (λ u. lp n (d.Hd~Kl u.0) _ _)
+        (λ u. lp n (d.Kl~Kr u.0) _ _) λ u. lp n (d.Kd~m u.0) _ _
+
+  -- δ_{r_n} is null on L_n, at the level that the blocks reach.
+  pub null-L :
+      (n : ℕ) (dec1 : (n : ℕ) → Dec (lpt n) (lpt (suc n)) (suc zero) (LL.map n)) (Z : Ptd {κ})
+      (l : Ω (M (lpt n) (lev (block extra n) zero) Z)) (x : LL.obj n)
+      → diagL (lpt n) (lev (block extra n) zero) Z l x ≡ refl
+  null-L n dec1 Z l x =
+      subst (λ k. (l' : Ω (M (lpt n) k Z)) → diagL (lpt n) k Z l' x ≡ refl) (sym (lev-block n))
+        (λ l'. null-J (pt X x₀ n) (rr n) Z l' x) l
+
+  -- colim L is acyclic.
+  pub L-acyclic :
+      ((n : ℕ) → Dec (lpt n) (lpt (suc n)) (suc zero) (LL.map n)) → IsAcyclic (SeqColim LL)
+  L-acyclic dec1 = dec-null→acyclic LL lpt dec1 extra λ n. null-L n dec1
+
+  -- The orbits of the labels from the points are contractible.
+  cst : (n k : ℕ) → Ob X A lab n (pt X x₀ n) (suc k)
+  cst n zero = jinr (rfl (plus (rr n) (rr n)) refl)
+  cst n (suc k) = cst (suc n) k
+
+  nul : (n k : ℕ) (y : Ob X A lab n (pt X x₀ n) k) → mp X A lab n (pt X x₀ n) k y ≡ cst n k
+  unfolding cst
+  nul n zero y =
+      λ i. jglue (ins (rr n) (E-map (rr n) (ap (X.map n)) y)) (rfl (plus (rr n) (rr n)) refl) i
+  nul n (suc k) y = nul (suc n) k y
+
+  orbit-pt-contr : (n : ℕ) → IsContr (O X A lab n (pt X x₀ n))
+  orbit-pt-contr n = null_transitions→contr (Orbit-at n) (cst n) (nul n)
+    where
+      Orbit-at : ℕ → SeqDiagram {κ}
+      Orbit-at n' = record { obj = Ob X A lab n' (pt X x₀ n'); map = mp X A lab n' (pt X x₀ n') }
+
+  pub orbit-contr :
+      ((n : ℕ) → IsConnected (X.obj n)) → (n : ℕ) (x : X.obj n) → IsContr (O X A lab n x)
+  orbit-contr conn n x =
+      ∥∥₁_elim ((conn n).1 (pt X x₀ n) x) IsContr-prop
+        λ p. subst (λ x'. IsContr (O X A lab n x')) p (orbit-pt-contr n)
+
+  -- The criterion at the point, from the factorizations of the transitions.
+  pub criterion-at :
+      ((n : ℕ) → IsConnected (X.obj n))
+      → ((n : ℕ) → Dec (lpt n) (lpt (suc n)) (suc zero) (LL.map n))
+      → IsAcyclic (SeqColim X)
+  criterion-at conn dec1 =
+      acyclic-equiv (π X A lab, orbit-comparison X A lab (orbit-contr conn)) (L-acyclic dec1)
+
+-- The two forms of the finite-join criterion.
+pub criterion-i {κ} : FiniteJoinCriterion-i {κ}
+criterion-i X conn dat =
+    ∥∥₁_elim (conn zero).0 IsContr-prop
+      λ x₀. ∥∥₁_elim (dat x₀) IsContr-prop λ d. criterion-at X x₀ conn λ n. dec1-from-i X x₀ n (d n)
+
+pub criterion-ii {κ} : FiniteJoinCriterion-ii {κ}
+criterion-ii X conn dat =
+    ∥∥₁_elim (conn zero).0 IsContr-prop λ x₀.
+      ∥∥₁_elim (dat x₀) IsContr-prop λ d. criterion-at X x₀ conn λ n. dec1-from-ii X x₀ n (d n)
+
+-- Both forms packaged as a pair.
+pub criterion {κ} : FiniteJoinCriterion {κ}
+criterion = (criterion-i, criterion-ii)

@@ -1,0 +1,68 @@
+-- sst.Cat — higher categories from the program.
+
+-- The level-2 theory of semi-Segal types.
+pub mod Level2
+-- The displayed classifier: grades for presheaves on Δ₊ × [1].
+pub mod Displayed
+-- The internal simplicial structure of the run: totals, faces, vertices,
+-- and the 1-skeleton.
+pub mod Simplices
+-- Semi-Segal types, completeness, (∞,1)-categories and groupoids.
+pub mod Segal
+-- The universe 𝒰 of small types with its universal family El, a strict
+-- point of the displayed classifier at level ℓ + 1.
+pub mod Universe
+-- The empty display steps on the base rows, including El₀.
+pub mod Refinement
+-- Forget the displays and transfer the universe's level-2 data.
+pub mod ColumnsGrades
+pub mod ColumnsStart
+pub mod ColumnsStep
+pub mod Columns
+pub mod ColumnsLevel2
+-- Restriction and slots of the fibres of displayed rows.
+pub mod DisplayRows
+pub mod DisplaySlots
+pub mod DisplayMasks
+pub mod DisplayElements
+pub mod DisplaySmall
+pub mod VertexSlots
+pub mod DisplayProjection
+pub mod FirstReads
+-- Nerves of precategories: tag splitting, construction and examples.
+pub mod Splits
+pub mod NerveCore
+pub mod Univalent
+pub mod Nerve
+pub mod NerveInstances
+-- The two endpoint conditions for groupoids and the terminal example.
+pub mod Groupoids
+-- Equivalence of the geometric spine and décalage conditions.
+pub mod Spine
+-- The edges and triangles of 𝒰; its inner Segal condition at height 2 and
+-- its completeness.
+pub mod UniverseProps
+pub mod UniverseSlots
+pub mod UniverseTriangles
+pub mod HigherHom
+-- Choosing one fresh relation together with the next top cell.
+pub mod FreshFacet
+pub mod FreshSlots
+-- Simultaneous induction for display horns opposite vertices 0 and 1.
+pub mod DisplayPairs
+pub mod DisplayExtension
+pub mod DisplayTags
+pub mod DisplayEdges
+pub mod DisplayInduction
+-- The inner horn opposite 1 suffices for décalage (Horn.semi-segal).
+pub mod HornTags
+pub mod HornRows
+pub mod Horn
+-- Applications to the base of (𝒰, El) in Columns.
+pub mod ColumnsHorns
+pub mod FacetComplement
+pub mod UniverseHorns
+pub mod Gap
+pub mod DisplayReads
+pub mod DisplayTransfer
+pub mod ColumnsUniverse

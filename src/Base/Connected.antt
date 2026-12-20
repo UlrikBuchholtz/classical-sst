@@ -1,0 +1,46 @@
+-- sst.Base.Connected — 0-connected types: merely inhabited, with mere paths
+-- between any two points. The components of a type, i.e. the fibres
+-- of its set truncation ∣◌∣₂, are 0-connected.
+
+from sst.Base.Truncation use ∥∥₂_effective
+from std.Equiv use Fiber
+from std.HLevel use Π_prop, Σ_prop_path
+from std.Logic use ∥∥₁_elim, ∥∥₁_map, ∥∥₁_prop
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.SetTrunc use ∥∥₂_elim_prop, ∥∥₂_set, ∣◌∣₂, ∥◌∥₂
+
+abbrev pub IsConnected {ℓ} : Type ℓ → Type ℓ
+IsConnected A = ∥ A ∥₁ × ((x y : A) → ∥ x ≡ y ∥₁)
+
+pub IsConnected-prop {ℓ} : {A : Type ℓ} → IsProp (IsConnected A)
+IsConnected-prop c d = λ i. (∥∥₁_prop c.0 d.0 i, λ x y. ∥∥₁_prop (c.1 x y) (d.1 x y) i)
+
+mod _ {ℓ} {A : Type ℓ} where
+  -- Every component is merely inhabited: ∣◌∣₂ is surjective.
+  pub component_inh : (t : ∥ A ∥₂) → ∥ Fiber ∣◌∣₂ t ∥₁
+  component_inh = ∥∥₂_elim_prop (λ t. ∥ Fiber ∣◌∣₂ t ∥₁) (λ t. ∥∥₁_prop) λ a. ∣ (a, refl) ∣₁
+
+  -- Equal components give mere paths in A; the rest of a path in the fibre
+  -- is automatic, since ∥ A ∥₂ is a set.
+  pub component_paths : (t : ∥ A ∥₂) (u v : Fiber ∣◌∣₂ t) → ∥ u ≡ v ∥₁
+  component_paths t u v =
+      ∥∥₁_map (∥∥₂_effective (u.1 ∙ sym v.1)) λ p. Σ_prop_path (λ a. ∥∥₂_set ∣ a ∣₂ t) p
+
+  pub component_connected : (t : ∥ A ∥₂) → IsConnected (Fiber ∣◌∣₂ t)
+  component_connected t = (component_inh t, component_paths t)
+
+-- A map from a connected type into a set
+-- is constant at an actual element. The Σ is a proposition, so the point given
+-- by ∥ F ∥₁ may be used; paths to other points are merely given, into a set.
+mod _ {ℓ κ} {F : Type ℓ} {S : Type κ} (sS : IsSet S) (φ : F → S) where
+  abbrev pub ConstAt : Type (ℓ ⊔ κ)
+  ConstAt = (s : S) × ((f : F) → φ f ≡ s)
+
+  pub ConstAt-prop : ∥ F ∥₁ → IsProp ConstAt
+  ConstAt-prop inh u v =
+      Σ_prop_path (λ s. Π_prop λ f. sS (φ f) s) (∥∥₁_elim inh (sS u.0 v.0) λ f. sym (u.1 f) ∙ v.1 f)
+
+  pub connected→const : IsConnected F → ConstAt
+  connected→const c =
+      ∥∥₁_elim c.0 (ConstAt-prop c.0)
+        λ f₀. (φ f₀, λ f. ∥∥₁_elim (c.1 f f₀) (sS (φ f) (φ f₀)) λ p. ap φ p)

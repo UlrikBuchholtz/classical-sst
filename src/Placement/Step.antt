@@ -1,0 +1,355 @@
+-- sst.Placement.Step — the renewal step: from a state at the grades 𝔾, a
+-- family E over row zero and an operation, construct the state at the
+-- shifted grades.
+--
+-- Names form sets, so the composition c⁺ needs only the first components
+-- of the fibre slots, and the tetrahedron tet⁺ holds because A⁺ is a set.
+-- Restriction of slots composes the slot’s pin with c. Sliding transports
+-- across dependent paths gives the placement comparison.
+
+from sst.Base.Finite use Finite, Injective, ◌↪◌
+from sst.Placement.Adequacy use iso_adequate, Σ_adequate
+from sst.Placement.Paths use ap-∙, fibre-path_p, pathp-slide, subst₃-path
+from sst.Placement.State use
+    Bank, Masks, Moves, Placements, Row, State, System, Vertices, moves-contr
+from sst.Placement.Supply use AdequateAt, Operation, Placed, Supply
+from std.Equiv use Iso, comp_iso
+from std.HLevel use prop→path_p, prop→set, Π_set, Σ_set
+from std.Nat use suc, zero, ℕ
+from std.Path use PathP, ap, refl, subst, subst⁻¹, sym, to_path_p, ∙_assoc, ◌∙◌, ◌≡◌
+
+-- Grades: masks indexed by ℕ with base 0, which can be shifted. Columns at
+-- σ (T d m = Tag (σ d) (σ m), P m = Tag 0 (σ m)) are an instance.
+pub record Grades : Type 1 where
+  pub T : ℕ → ℕ → Type 0
+  pub P : ℕ → Type 0
+  pub comp : {k d m : ℕ} → T d m → T k d → T k m
+  pub act : {d m : ℕ} → T d m → P d → P m
+  pub assoc :
+      {n k d m : ℕ} (s : T d m) (l : T k d) (t : T n k) → comp (comp s l) t ≡ comp s (comp l t)
+  pub act-assoc : {k d m : ℕ} (s : T d m) (l : T k d) (t : P k) → act (comp s l) t ≡ act s (act l t)
+
+abbrev pub masks : Grades → Masks
+masks 𝔾 = record {
+  I = ℕ;
+  o = zero;
+  T = 𝔾.T;
+  P = 𝔾.P;
+  comp = 𝔾.comp;
+  act = 𝔾.act;
+  assoc = 𝔾.assoc;
+  act-assoc = 𝔾.act-assoc;
+}
+
+-- Drop the lowest grade by reindexing along suc.
+abbrev pub shift : Grades → Grades
+shift 𝔾 = record {
+  T = λ d m. 𝔾.T (suc d) (suc m);
+  P = λ m. 𝔾.P (suc m);
+  comp = 𝔾.comp;
+  act = 𝔾.act;
+  assoc = 𝔾.assoc;
+  act-assoc = 𝔾.act-assoc;
+}
+
+-- What the step and the start need of the grades: masks and vertices form
+-- finite sets, composition with a mask is injective on vertices, and masks
+-- are separated by vertices (Tags.Finite.tags-set, tags-finite,
+-- Tags.Subselection.cancel, by-vertices).
+pub record Laws (𝔾 : Grades) : Type 0 where
+  pub T-set : (d m : ℕ) → IsSet (𝔾.T d m)
+  pub T-finite : (d m : ℕ) → Finite (𝔾.T d m)
+  pub P-set : (m : ℕ) → IsSet (𝔾.P m)
+  pub P-finite : (m : ℕ) → Finite (𝔾.P m)
+  pub mono : (k d : ℕ) (s : 𝔾.T k d) → Injective λ (t : 𝔾.P k). 𝔾.act s t
+  pub by-vertices : {d m : ℕ} (s r : 𝔾.T d m) → ((t : 𝔾.P d) → 𝔾.act s t ≡ 𝔾.act r t) → s ≡ r
+
+pub shift-laws : (𝔾 : Grades) → Laws 𝔾 → Laws (shift 𝔾)
+shift-laws 𝔾 law = record {
+  T-set = λ d m. law.T-set (suc d) (suc m);
+  T-finite = λ d m. law.T-finite (suc d) (suc m);
+  P-set = λ m. law.P-set (suc m);
+  P-finite = λ m. law.P-finite (suc m);
+  mono = λ k d s. law.mono (suc k) (suc d) s;
+  by-vertices = λ s r e. law.by-vertices s r e;
+}
+
+mod _ {ℓ} (𝔾 : Grades) (law : Laws 𝔾) (st : State {ℓ} (masks 𝔾)) (E : st.bank.L zero → Type ℓ)
+    (op : Operation {ℓ}) where
+  -- The fresh totals over the names at row zero, and their supplies.
+  abbrev pub Y : st.system.Θ → Type ℓ
+  Y θ = (a : st.system.A θ zero) × E (st.system.α θ a)
+
+  abbrev pub fresh : (θ : st.system.Θ) → Supply (Y θ)
+  fresh θ = (op (Y θ)).0
+
+  -- New parameters: an old parameter and a fresh one.
+  abbrev pub Θ⁺ : Type (ℓ + 1)
+  Θ⁺ = (θ : st.system.Θ) × (fresh θ).Θ
+
+  -- The slot of a new name over a : A θ 0: a fresh name above a.
+  abbrev pub Slot : (p : Θ⁺) → st.system.A p.0 zero → Type ℓ
+  Slot p a = (b : (fresh p.0).N p.1) × (((fresh p.0).h p.1 b).0 ≡ a)
+
+  abbrev pub ε : (p : Θ⁺) (a : st.system.A p.0 zero) → Slot p a → E (st.system.α p.0 a)
+  ε p a z = subst (λ a'. E (st.system.α p.0 a')) z.1 ((fresh p.0).h p.1 z.0).1
+
+  abbrev pub A⁺ : Θ⁺ → ℕ → Type ℓ
+  A⁺ p m = (a : st.system.A p.0 (suc m)) × ((t : 𝔾.T zero (suc m)) → Slot p (st.system.f p.0 t a))
+
+  abbrev pub f⁺ : (p : Θ⁺) {d m : ℕ} → 𝔾.T (suc d) (suc m) → A⁺ p m → A⁺ p d
+  f⁺ p s u = (st.system.f p.0 s u.0,
+      λ l. ((u.1 (𝔾.comp s l)).0, (u.1 (𝔾.comp s l)).1 ∙ st.system.c p.0 s l u.0))
+
+  pub names⁺ : (p : Θ⁺) (m : ℕ) → IsSet (A⁺ p m)
+  names⁺ p m =
+      Σ_set (st.names p.0 (suc m))
+        λ a. Π_set λ t. Σ_set ((fresh p.0).sets p.1) λ b. prop→set (st.names p.0 zero _ _)
+
+  -- Composition of names, by sethood of the slots.
+  unfoldable pub c⁺ :
+      (p : Θ⁺) {k d m : ℕ} (s : 𝔾.T (suc d) (suc m)) (l : 𝔾.T (suc k) (suc d)) (u : A⁺ p m)
+      → f⁺ p (𝔾.comp s l) u ≡ f⁺ p l (f⁺ p s u)
+  c⁺ p s l u = λ i. (st.system.c p.0 s l u.0 i,
+      λ t.
+        fibre-path_p (λ b. ((fresh p.0).h p.1 b).0) (st.names p.0 zero)
+          (λ j. st.system.f p.0 t (st.system.c p.0 s l u.0 j)) ((f⁺ p (𝔾.comp s l) u).1 t).1
+          ((f⁺ p l (f⁺ p s u)).1 t).1 (λ j. (u.1 (𝔾.assoc s l t j)).0) i)
+
+  pub tet⁺ :
+      (p : Θ⁺) {n k d m : ℕ} (s : 𝔾.T (suc d) (suc m)) (l : 𝔾.T (suc k) (suc d))
+      (t : 𝔾.T (suc n) (suc k)) (u : A⁺ p m)
+      → PathP
+          (λ j. f⁺ p (𝔾.assoc s l t j) u ≡ f⁺ p t (f⁺ p l (f⁺ p s u)))
+          (c⁺ p (𝔾.comp s l) t u ∙ ap (f⁺ p t) (c⁺ p s l u))
+          (c⁺ p s (𝔾.comp l t) u ∙ c⁺ p l t (f⁺ p s u))
+  tet⁺ p s l t u =
+      prop→path_p (λ j. f⁺ p (𝔾.assoc s l t j) u ≡ f⁺ p t (f⁺ p l (f⁺ p s u))) (names⁺ p _ _ _) _ _
+
+  mod _ (v : Moves (masks 𝔾) st.bank st.system) where
+    -- A new row is an old row with values of E at its row-zero faces.
+    abbrev pub L⁺ : ℕ → Type ℓ
+    L⁺ m = (x : st.bank.L (suc m)) × ((t : 𝔾.T zero (suc m)) → E (st.bank.F t x))
+
+    abbrev pub F⁺ : {d m : ℕ} → 𝔾.T (suc d) (suc m) → L⁺ m → L⁺ d
+    F⁺ {d} {m} s u = (st.bank.F s u.0,
+        λ l. subst E (v.0 (record { m = suc m; d = suc d; s = s; l = l }, u.0)) (u.1 (𝔾.comp s l)))
+
+    abbrev pub bank⁺ : Bank (masks (shift 𝔾))
+    bank⁺ = record { L = L⁺; F = F⁺ }
+
+    abbrev pub α⁺ : (p : Θ⁺) {m : ℕ} → A⁺ p m → L⁺ m
+    α⁺ p u = (st.system.α p.0 u.0,
+        λ t. subst E (st.system.ρ p.0 t u.0) (ε p (st.system.f p.0 t u.0) (u.1 t)))
+
+    -- The slot of ρ⁺ at l: the move certificate read backwards.
+    unfoldable pub ρ⁺-slot :
+        (p : Θ⁺) {d m : ℕ} (s : 𝔾.T (suc d) (suc m)) (u : A⁺ p m) (l : 𝔾.T zero (suc d))
+        → subst E (ap (st.bank.F l) (st.system.ρ p.0 s u.0)) ((α⁺ p (f⁺ p s u)).1 l)
+          ≡ (F⁺ s (α⁺ p u)).1 l
+    ρ⁺-slot p {d} {m} s u l =
+        subst₃-path E (ap (st.system.α p.0) (e ∙ c)) (st.system.ρ p.0 l (st.system.f p.0 s u.0))
+          (ap (st.bank.F l) (st.system.ρ p.0 s u.0)) (ap (st.system.α p.0) e)
+          (st.system.ρ p.0 (𝔾.comp s l) u.0) (v.0 (r, st.system.α p.0 u.0))
+          (ap (λ w. w ∙ R) (ap-∙ (st.system.α p.0) e c)
+            ∙ (∙_assoc (ap (st.system.α p.0) e) (ap (st.system.α p.0) c) R
+                ∙ ap (λ w. ap (st.system.α p.0) e ∙ w) (sym (v.1 r p.0 u.0))))
+          ((fresh p.0).h p.1 (u.1 (𝔾.comp s l)).0).1
+      where
+        r : Row (masks 𝔾)
+        r = record { m = suc m; d = suc d; s = s; l = l }
+
+        e : ((fresh p.0).h p.1 (u.1 (𝔾.comp s l)).0).0 ≡ st.system.f p.0 (𝔾.comp s l) u.0
+        e = (u.1 (𝔾.comp s l)).1
+
+        c : st.system.f p.0 (𝔾.comp s l) u.0 ≡ st.system.f p.0 l (st.system.f p.0 s u.0)
+        c = st.system.c p.0 s l u.0
+
+        R :
+            st.system.α p.0 (st.system.f p.0 l (st.system.f p.0 s u.0))
+            ≡ st.bank.F l (st.bank.F s (st.system.α p.0 u.0))
+        R = st.system.ρ p.0 l (st.system.f p.0 s u.0) ∙ ap (st.bank.F l) (st.system.ρ p.0 s u.0)
+
+    -- ρ⁺ over the chosen table, from the square of the move.
+    unfoldable pub ρ⁺ :
+        (p : Θ⁺) {d m : ℕ} (s : 𝔾.T (suc d) (suc m)) (u : A⁺ p m) → α⁺ p (f⁺ p s u) ≡ F⁺ s (α⁺ p u)
+    ρ⁺ p {d} {m} s u = λ i. (st.system.ρ p.0 s u.0 i,
+        λ l. to_path_p (λ j. E (st.bank.F l (st.system.ρ p.0 s u.0 j))) (ρ⁺-slot p s u l) i)
+
+    abbrev pub system⁺ : System (masks (shift 𝔾)) bank⁺
+    system⁺ = record { Θ = Θ⁺; A = A⁺; α = α⁺; f = f⁺; ρ = ρ⁺; c = c⁺; tet = tet⁺ }
+
+    pub vertices⁺ : Vertices (masks (shift 𝔾)) bank⁺ system⁺
+    vertices⁺ = record {
+      V = λ p. st.vertices.V p.0;
+      setV = λ p. st.vertices.setV p.0;
+      list = λ p m z. st.vertices.list p.0 (suc m) z.0;
+      via = λ p s z t. st.vertices.via p.0 s z.0 t;
+    }
+
+    -- Old placements one row up.
+    abbrev pub Old : (m : ℕ) → st.bank.L (suc m) → Type (ℓ + 1)
+    Old m x = Placements (masks 𝔾) st.bank st.system (suc m) x
+
+    -- The fresh list over an old placement: the
+    -- restrictions of the old name, with the values y carried back along ρ
+    -- and the old pin.
+    abbrev pub target : (m : ℕ) (x : st.bank.L (suc m))
+        → ((t : 𝔾.T zero (suc m)) → E (st.bank.F t x))
+        → (p : Old m x) → 𝔾.T zero (suc m)
+        → Y p.0
+    target m x y p t = (st.system.f p.0 t p.1,
+        subst⁻¹ E (st.system.ρ p.0 t p.1) (subst⁻¹ E (ap (st.bank.F t) p.2) (y t)))
+
+    -- One slot: a fresh name above f t a with a value path over the old pin
+    -- is a fresh name pinned to the target entry.
+    pub slot-iso :
+        {m : ℕ} (θ : st.system.Θ) (w : (fresh θ).Θ) (a : st.system.A θ (suc m))
+        {x : st.bank.L (suc m)} (r : st.system.α θ a ≡ x)
+        (y : (t : 𝔾.T zero (suc m)) → E (st.bank.F t x)) (t : 𝔾.T zero (suc m))
+        → Iso
+            ((z : Slot (θ, w) (st.system.f θ t a)) × PathP
+                (λ i. E (st.bank.F t (r i)))
+                (subst E (st.system.ρ θ t a) (ε (θ, w) (st.system.f θ t a) z))
+                (y t))
+            ((b : (fresh θ).N w) × ((fresh θ).h w b ≡ target m x y (θ, a, r) t))
+    slot-iso {m} θ w a {x} r y t = record {
+      fun = λ z. (z.0.0, λ i. (z.0.1 i, (K z.0.0 z.0.1).fun z.1 i));
+      inv = λ q. ((q.0, λ i. (q.1 i).0), (K q.0 λ i. (q.1 i).0).inv λ i. (q.1 i).1);
+      rinv = λ q j. (q.0, λ i. ((q.1 i).0, (K q.0 λ i'. (q.1 i').0).rinv (λ i'. (q.1 i').1) j i));
+      linv = λ z j. (z.0, (K z.0.0 z.0.1).linv z.1 j);
+    }
+      where
+        K : (b : (fresh θ).N w) (e : ((fresh θ).h w b).0 ≡ st.system.f θ t a)
+            → Iso
+                (PathP
+                  (λ i. E (st.bank.F t (r i)))
+                  (subst E (st.system.ρ θ t a) (subst E (ap (st.system.α θ) e) ((fresh θ).h w b).1))
+                  (y t))
+                (PathP
+                  (λ i. E (st.system.α θ (e i)))
+                  ((fresh θ).h w b).1
+                  (subst⁻¹ E (st.system.ρ θ t a) (subst⁻¹ E (ap (st.bank.F t) r) (y t))))
+        K b e =
+            comp_iso
+              (pathp-slide E (st.system.ρ θ t a) (ap (st.bank.F t) r)
+                (subst E (ap (st.system.α θ) e) ((fresh θ).h w b).1) (y t))
+              (pathp-slide E (ap (st.system.α θ) e) (st.system.ρ θ t a) ((fresh θ).h w b).1
+                (subst⁻¹ E (ap (st.bank.F t) r) (y t)))
+
+    -- Restrictions of one name to row zero are distinct, by vertex
+    -- separation.
+    pub distinct : {m : ℕ} (θ : st.system.Θ) (a : st.system.A θ (suc m))
+        → Injective λ (t : 𝔾.T zero (suc m)). st.system.f θ t a
+    distinct {m} θ a s r e = law.by-vertices s r λ t. (st.vertices.list θ (suc m) a).1 _ _ (
+        sym (st.vertices.via θ s a t)
+        ∙ (ap (λ b. (st.vertices.list θ zero b).0 t) e ∙ st.vertices.via θ r a t))
+
+    -- All slots: the fresh names form an injective list, since their pins
+    -- separate them.
+    pub pins-iso :
+        {m : ℕ} (θ : st.system.Θ) (w : (fresh θ).Θ) (a : st.system.A θ (suc m))
+        {x : st.bank.L (suc m)} (r : st.system.α θ a ≡ x)
+        (y : (t : 𝔾.T zero (suc m)) → E (st.bank.F t x))
+        → Iso
+            ((zs : (t : 𝔾.T zero (suc m)) → Slot (θ, w) (st.system.f θ t a)) × PathP
+                (λ i. (t : 𝔾.T zero (suc m)) → E (st.bank.F t (r i)))
+                (λ t. subst E (st.system.ρ θ t a) (ε (θ, w) (st.system.f θ t a) (zs t)))
+                y)
+            ((n : 𝔾.T zero (suc m) ↪ (fresh θ).N w) × ((t : 𝔾.T zero (suc m))
+                → (fresh θ).h w (n.0 t) ≡ target m x y (θ, a, r) t))
+    pins-iso {m} θ w a {x} r y = record {
+      fun = λ u. ((λ t. ((S t).fun (u.0 t, λ i. u.1 i t)).0,
+            inj (λ t. ((S t).fun (u.0 t, λ i. u.1 i t)).0)
+              λ t. ((S t).fun (u.0 t, λ i. u.1 i t)).1),
+          λ t. ((S t).fun (u.0 t, λ i. u.1 i t)).1);
+      inv = λ q. (λ t. ((S t).inv (q.0.0 t, q.1 t)).0, λ i t. ((S t).inv (q.0.0 t, q.1 t)).1 i);
+      rinv = λ q j. ((λ t. ((S t).rinv (q.0.0 t, q.1 t) j).0,
+            prop→path_p (λ j'. Injective λ t. ((S t).rinv (q.0.0 t, q.1 t) j').0) (inj-prop q.0.0)
+              (inj (λ t. ((S t).fun ((S t).inv (q.0.0 t, q.1 t))).0)
+                λ t. ((S t).fun ((S t).inv (q.0.0 t, q.1 t))).1)
+              q.0.1 j),
+          λ t. ((S t).rinv (q.0.0 t, q.1 t) j).1);
+      linv = λ u j. (λ t. ((S t).linv (u.0 t, λ i. u.1 i t) j).0,
+          λ i t. ((S t).linv (u.0 t, λ i'. u.1 i' t) j).1 i);
+    }
+      where
+        S : (t : 𝔾.T zero (suc m))
+            → Iso
+                ((z : Slot (θ, w) (st.system.f θ t a)) × PathP
+                    (λ i. E (st.bank.F t (r i)))
+                    (subst E (st.system.ρ θ t a) (ε (θ, w) (st.system.f θ t a) z))
+                    (y t))
+                ((b : (fresh θ).N w) × ((fresh θ).h w b ≡ target m x y (θ, a, r) t))
+        S t = slot-iso θ w a r y t
+
+        inj : (n : 𝔾.T zero (suc m) → (fresh θ).N w)
+            → ((t : 𝔾.T zero (suc m)) → (fresh θ).h w (n t) ≡ target m x y (θ, a, r) t)
+            → Injective n
+        inj n pin l k e =
+            distinct θ a l k (ap (λ q. q.0) (sym (pin l) ∙ (ap ((fresh θ).h w) e ∙ pin k)))
+
+        inj-prop : (n : 𝔾.T zero (suc m) → (fresh θ).N w) → IsProp (Injective n)
+        inj-prop n f g i l k e = law.T-set zero (suc m) l k (f l k e) (g l k e) i
+
+    -- A new placement is an old placement with a fresh injective
+    -- placement of the target over it.
+    pub placement⁺ :
+        (m : ℕ) (x : st.bank.L (suc m)) (y : (t : 𝔾.T zero (suc m)) → E (st.bank.F t x))
+        → Iso
+            (Placements (masks (shift 𝔾)) bank⁺ system⁺ m (x, y))
+            ((p : Old m x) × Placed (fresh p.0) (𝔾.T zero (suc m)) (target m x y p))
+    placement⁺ m x y = record {
+      fun = λ u. ((u.0.0, u.1.0, λ i. (u.2 i).0), (u.0.1,
+          ((K u.0.0 u.0.1 u.1.0 λ i. (u.2 i).0).fun (u.1.1, λ i. (u.2 i).1)).0,
+          ((K u.0.0 u.0.1 u.1.0 λ i. (u.2 i).0).fun (u.1.1, λ i. (u.2 i).1)).1));
+      inv = λ q. ((q.0.0, q.1.0), (q.0.1, ((K q.0.0 q.1.0 q.0.1 q.0.2).inv (q.1.1, q.1.2)).0),
+          λ i. (q.0.2 i, ((K q.0.0 q.1.0 q.0.1 q.0.2).inv (q.1.1, q.1.2)).1 i));
+      rinv = λ q j. (q.0, (q.1.0, ((K q.0.0 q.1.0 q.0.1 q.0.2).rinv (q.1.1, q.1.2) j).0,
+          ((K q.0.0 q.1.0 q.0.1 q.0.2).rinv (q.1.1, q.1.2) j).1));
+      linv = λ u j. ((u.0.0, u.0.1),
+          (u.1.0, ((K u.0.0 u.0.1 u.1.0 λ i. (u.2 i).0).linv (u.1.1, λ i. (u.2 i).1) j).0),
+          λ i. ((u.2 i).0,
+            ((K u.0.0 u.0.1 u.1.0 λ i'. (u.2 i').0).linv (u.1.1, λ i'. (u.2 i').1) j).1 i));
+    }
+      where
+        K :
+            (θ : st.system.Θ) (w : (fresh θ).Θ) (a : st.system.A θ (suc m))
+            (r : st.system.α θ a ≡ x)
+            → Iso
+                ((zs : (t : 𝔾.T zero (suc m)) → Slot (θ, w) (st.system.f θ t a)) × PathP
+                    (λ i. (t : 𝔾.T zero (suc m)) → E (st.bank.F t (r i)))
+                    (λ t. subst E (st.system.ρ θ t a) (ε (θ, w) (st.system.f θ t a) (zs t)))
+                    y)
+                ((n : 𝔾.T zero (suc m) ↪ (fresh θ).N w) × ((t : 𝔾.T zero (suc m))
+                    → (fresh θ).h w (n.0 t) ≡ target m x y (θ, a, r) t))
+        K θ w a r = pins-iso θ w a r y
+
+    -- The old pin is the first component of the new pin.
+    pub old-pin :
+        (m : ℕ) (x : st.bank.L (suc m)) (y : (t : 𝔾.T zero (suc m)) → E (st.bank.F t x))
+        (u : Placements (masks (shift 𝔾)) bank⁺ system⁺ m (x, y))
+        → ((placement⁺ m x y).fun u).0 ≡ (u.0.0, u.1.0, λ i. (u.2 i).0)
+    unfolding placement⁺
+    old-pin m x y u = refl
+
+    -- Adequacy of the new placements, by the Σ rule.
+    pub adequate⁺ :
+        (m : ℕ) (u : L⁺ m) → AdequateAt {ℓ, ℓ + 1} (Placements (masks (shift 𝔾)) bank⁺ system⁺ m u)
+    adequate⁺ m u = iso_adequate (placement⁺ m u.0 u.1) (
+        Σ_adequate (st.adequate (suc m) u.0)
+          λ p. (op (Y p.0)).1 (𝔾.T zero (suc m)) (law.T-finite zero (suc m)) (target m u.0 u.1 p))
+
+    -- The renewed state.
+    unfoldable pub assembled : State {ℓ} (masks (shift 𝔾))
+    assembled = record {
+      bank = bank⁺;
+      system = system⁺;
+      names = names⁺;
+      vertices = vertices⁺;
+      adequate = adequate⁺;
+    }
+
+  -- The step at the centre of the move contraction.
+  unfoldable pub advance : State {ℓ} (masks (shift 𝔾))
+  advance = assembled (moves-contr (masks 𝔾) st.bank st.system st.adequate).0

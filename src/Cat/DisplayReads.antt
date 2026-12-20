@@ -1,0 +1,111 @@
+-- Compare the slots of the transported Columns partition with the
+-- restriction of an element along a literal tag.
+from sst.Cat.DisplayElements use Elements, Row, coordinates, face, point, previous, restrict, st, w
+from sst.Cat.DisplayMasks use Addr, G, here, kit, older, v, witness
+from sst.Cat.DisplayProjection use Object, preserve, view
+from sst.Cat.DisplayRows use drop-base, drop-display, res
+from sst.Cat.DisplaySlots use indexed
+from sst.Cat.DisplaySmall use First, Relation, read
+from sst.Cat.FirstReads use comparison
+from sst.Cat.FreshSlots use boundary
+from sst.Cat.Gap use gap as gap-path
+from sst.Cat.HornTags use K, δ₁
+from sst.Cat.Refinement use empty
+from sst.Cat.Universe use law, mask, 𝔾
+from sst.Cat.UniverseHorns use Cell, FirstReads, j, s, square
+from sst.Comparison.Equivs use subst_equiv, Σ_over
+from sst.Placement.Iteration use run
+from sst.Placement.Refinement use double
+from sst.Placement.Step use advance, assembled
+from sst.Placement.Supply use Operation
+from sst.Tags.Columns use Tag
+from std.Equiv use
+    comp_equiv, comp_iso, equiv_to_iso, inv_equiv, Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.HLevel use prop→path_p
+from std.Logic use Lift
+from std.Nat use suc, ℕ
+from std.Path use ap, path_j', refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  mod _ (n : ℕ) where
+    abbrev pub x : Addr n
+    x = here n
+
+    abbrev pub y : Addr n
+    y = older (here (suc n))
+
+    abbrev pub Base : Type 0
+    Base = (G op n).T 0 2
+
+    abbrev pub labels : Tag (suc n) (suc (suc n)) ≃ Base
+    labels = (kit op n).base x y
+
+    mod _ (b : Row op n y) where
+      abbrev pub at-mask : (t : Base) → Elements op n y b → Elements op n x ((st op n).bank.F t b)
+      at-mask t = res (G op n) (st op n) (v op n 1) (v op n 0) ((j op n).0 t) t (square op n t)
+
+      pub align : (l : Tag (suc n) (suc (suc n))) (z : Elements op n y b)
+          → at-mask (labels.0 l) z ≡ restrict op n x y l z
+      unfolding comp_iso
+      align l z =
+          let p = ap ((kit op n).display x y).0 ((equiv_to_iso labels).linv l) in
+          let h =
+            prop→path_p
+              (λ i. (G op n).comp (p i) (v op n 0) ≡ (G op n).comp (v op n 1) (labels.0 l))
+              ((run op (𝔾 op) (law op) (suc (double n))).laws.T-set 0 3 _ _)
+              (square op n (labels.0 l)) ((kit op n).square x y l) in
+          λ i. res (G op n) (st op n) (v op n 1) (v op n 0) (p i) (labels.0 l) (h i) z
+
+      pub convert : (l : Tag (suc n) (suc (suc n))) (t : Base)
+          → t ≡ labels.0 l
+          → (u : Cell op n b t)
+          → (r : Relation op n (face op n x y l b)) × ((z : Elements op n y b)
+              → Lift {ℓ, ℓ + 1} (u.0 (at-mask t z)) ≃ Lift {ℓ, ℓ + 1} (r.0 (restrict op n x y l z)))
+      convert l t p =
+          path_j'
+            (λ a _.
+              (u : Cell op n b a)
+              → (r : Relation op n (face op n x y l b)) × ((z : Elements op n y b)
+                  → Lift {ℓ, ℓ + 1} (u.0 (at-mask a z))
+                    ≃ Lift {ℓ, ℓ + 1} (r.0 (restrict op n x y l z))))
+            (λ u. (u, λ z. subst_equiv (λ w. Lift {ℓ, ℓ + 1} (u.0 w)) (align l z))) p
+
+      abbrev pub source : Base → Type (ℓ + 1)
+      source t = First op n ((st op n).bank.F t b)
+
+      abbrev pub d : (t : Base) → Elements op n y b → source t
+      d t z = read op n ((st op n).bank.F t b) (at-mask t z)
+
+      abbrev pub Reads : Base → Type (ℓ + 1)
+      Reads t =
+          (e : source t ≃ Object op n y b) × ((z : Elements op n y b)
+            → e.0 (d t z) ≡ view op n y b z)
+
+      pub reads : Reads (s op n).gap
+      unfolding comp_iso
+      reads =
+          let l = δ₁ n in
+          let a = face op n x y l b in
+          let e = comparison op n a in
+          let f = preserve op n x y l refl b in
+          let g = (equiv_to_iso f.0).inv in
+          path_j' (λ t _. Reads t) (comp_equiv e.0 (inv_equiv f.0),
+              λ z.
+                ap g (e.1 (at-mask (labels.0 l) z) ∙ ap (view op n x a) (align l z) ∙ f.1 z)
+                ∙ (equiv_to_iso f.0).linv (view op n y b z))
+            (gap-path op n)
+
+  pub first-reads : FirstReads op
+  unfolding run point advance assembled mask witness coordinates indexed drop-base drop-display
+      Σ_over Σ_cong_equiv_fst Σ_cong_equiv_snd comp_iso
+  first-reads n b u =
+      let c = comparison op in
+      let e = reads n b in
+      let B =
+        boundary op (double n) (w op n) (point op n) (w op (suc n)) ((kit op n).bij (x n) (y n))
+          (empty op (suc n) 0 0) (j op n) (square op n) b (K n 0 0) (s op n) u in
+      (λ R. comp_equiv e.0 (inv_equiv (c (suc n) (B R)).0),
+        λ R z.
+          let f = c (suc n) (B R) in
+          sym ((equiv_to_iso f.0).linv (read op (suc n) (B R) z))
+          ∙ ap (equiv_to_iso f.0).inv (f.1 z ∙ sym (e.1 (previous op n (here (suc n)) (B R) z))))

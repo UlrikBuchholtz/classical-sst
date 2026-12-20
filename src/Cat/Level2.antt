@@ -1,0 +1,284 @@
+-- sst.Cat.Level2 — 2-restricted semi-simplicial types, after Capriotti–Kraus
+-- 2018 [CK], "Univalent higher categories via complete semi-Segal types":
+-- horns at level 2 and their fillers (CK Defs 3.3, 3.4), the inner Segal
+-- condition at level 2 (CK Def 3.5(2)), neutral edges (CK Def 5.1),
+-- completeness (CK Def 5.5), all propositions; CK Lemma 5.2 and CK Lemma 5.7;
+-- and a complete 2-restricted semi-Segal type in which s₀₀ is not neutral.
+--
+-- Conventions.  The data (A₀, A₁, A₂) follow the field order of
+-- sst.Target.B₂: three vertices, then the edges 01, 02, 12.  So
+-- A₂ x y z f h g, for f : A₁ x y, h : A₁ x z, g : A₁ y z, are the triangles
+-- with faces d₂ = f (01), d₁ = h (02), d₀ = g (12).  Composition (from the
+-- contractible Λ²₁ fillers) is comp f g : A₁ x z, "g after f".
+--
+-- Left neutrality.  CK Def 5.1 says "every outer horn u : Λ²₂ with
+-- u₀₂ ≡ e".  The critical edge of a Λ²₂ horn is u₁₂ (CK, after Lemma 5.3),
+-- and CK Lemma 5.2 needs u₁₂ ≡ e, so u₀₂ is a typo for u₁₂; we use u₁₂.
+
+from sst.Base.Acyclic use retract_contr
+from std.Bool use Bool, false, false≢true, true, true≢false
+from std.Equiv use
+    Fiber, IsContr, IsContr-prop, IsEquiv, equiv_to_iso, fiberwise_IsEquiv, iso_to_equiv,
+    Σ_cong_equiv_snd, ◌≃◌
+from std.HLevel use ×_prop, Π_prop
+from std.Path use Singl, contract, refl, subst, sym, ◌≡◌
+
+-- ── 0. Contractible types along equivalences
+
+pub equiv-contr {ℓ ℓ'} : {A : Type ℓ} {B : Type ℓ'} → A ≃ B → IsContr A → IsContr B
+equiv-contr e c = retract_contr (equiv_to_iso e).inv (equiv_to_iso e).fun (equiv_to_iso e).rinv c
+
+pub equiv-contr⁻ {ℓ ℓ'} : {A : Type ℓ} {B : Type ℓ'} → A ≃ B → IsContr B → IsContr A
+equiv-contr⁻ e c = retract_contr (equiv_to_iso e).fun (equiv_to_iso e).inv (equiv_to_iso e).linv c
+
+pub Singl-contr {ℓ} : {A : Type ℓ} (a : A) → IsContr (Singl a)
+Singl-contr a = ((a, refl), λ z. sym (contract z.1))
+
+-- ── 0. The map picked out by contractible fillers
+--
+-- If every g has a contractible type of pairs (h, Q g h), the fibre of
+-- g ↦ (the h of the centre) over h is (g : G) × Q g h.  CK Lemma 5.2 is this
+-- lemma, with Q the triangles with two given faces.
+
+mod _ {ℓ ℓ' ℓ''} {G : Type ℓ} {H : Type ℓ'} (Q : G → H → Type ℓ'')
+    (c : (g : G) → IsContr ((h : H) × Q g h)) where
+  abbrev pub centre-map : G → H
+  centre-map g = (c g).0.0
+
+  pub centre-path≃ : (g : G) (h : H) → (centre-map g ≡ h) ≃ Q g h
+  centre-path≃ g h = (λ q. subst (Q g) q (c g).0.1,
+      fiberwise_IsEquiv {P = λ t. centre-map g ≡ t} {Q = Q g} (λ t q. subst (Q g) q (c g).0.1)
+        (Singl-contr (centre-map g)) (c g) h)
+
+  pub fibre-centre-map : (h : H) → Fiber centre-map h ≃ ((g : G) × Q g h)
+  fibre-centre-map h = Σ_cong_equiv_snd λ g. centre-path≃ g h
+
+  pub contr_fibres→centre-map-equiv : ((h : H) → IsContr ((g : G) × Q g h)) → IsEquiv centre-map
+  contr_fibres→centre-map-equiv s h = equiv-contr⁻ (fibre-centre-map h) (s h)
+
+  pub centre-map-equiv→contr_fibres : IsEquiv centre-map → (h : H) → IsContr ((g : G) × Q g h)
+  centre-map-equiv→contr_fibres e h = equiv-contr (fibre-centre-map h) (e h)
+
+-- ── 1. Horns and fillers at level 2
+
+mod _ {ℓ} (A₀ : Type ℓ) (A₁ : A₀ → A₀ → Type ℓ)
+    (A₂ : (x y z : A₀) → A₁ x y → A₁ x z → A₁ y z → Type ℓ) where
+  -- CK Def 3.3, n = 2.  Λ²ₘ omits the edge opposite to m.
+  abbrev pub Λ²₁ : Type ℓ
+  Λ²₁ = (x : A₀) × (y : A₀) × (z : A₀) × A₁ x y × A₁ y z
+
+  abbrev pub Λ²₀ : Type ℓ
+  Λ²₀ = (x : A₀) × (y : A₀) × (z : A₀) × A₁ x y × A₁ x z
+
+  abbrev pub Λ²₂ : Type ℓ
+  Λ²₂ = (x : A₀) × (y : A₀) × (z : A₀) × A₁ x z × A₁ y z
+
+  -- CK Def 3.4, n = 2: the missing edge and the triangle.
+  abbrev pub Λ²₁-fill : {x y z : A₀} → A₁ x y → A₁ y z → Type ℓ
+  Λ²₁-fill {x} {y} {z} f g = (h : A₁ x z) × A₂ x y z f h g
+
+  abbrev pub Λ²₀-fill : {x y z : A₀} → A₁ x y → A₁ x z → Type ℓ
+  Λ²₀-fill {x} {y} {z} f h = (g : A₁ y z) × A₂ x y z f h g
+
+  abbrev pub Λ²₂-fill : {x y z : A₀} → A₁ y z → A₁ x z → Type ℓ
+  Λ²₂-fill {x} {y} {z} g h = (f : A₁ x y) × A₂ x y z f h g
+
+  -- CK Def 3.5(2): a 2-restricted semi-Segal type.
+  abbrev pub InnerSegal₂ : Type ℓ
+  InnerSegal₂ = (x y z : A₀) (f : A₁ x y) (g : A₁ y z) → IsContr (Λ²₁-fill f g)
+
+  -- ── 2. Neutral edges (CK Def 5.1) and completeness (CK Def 5.5)
+
+  -- Every Λ²₀ horn with critical edge (01) e has contractible fillers.
+  abbrev pub IsRightNeutral : {x y : A₀} → A₁ x y → Type ℓ
+  IsRightNeutral {x} {y} e = (z : A₀) (h : A₁ x z) → IsContr (Λ²₀-fill {z = z} e h)
+
+  -- Every Λ²₂ horn with critical edge (12) e has contractible fillers.
+  abbrev pub IsLeftNeutral : {x y : A₀} → A₁ x y → Type ℓ
+  IsLeftNeutral {x} {y} e = (w : A₀) (k : A₁ w y) → IsContr (Λ²₂-fill {x = w} e k)
+
+  abbrev pub IsNeutral : {x y : A₀} → A₁ x y → Type ℓ
+  IsNeutral e = IsRightNeutral e × IsLeftNeutral e
+
+  -- A unique neutral edge into every point.
+  abbrev pub IsComplete : Type ℓ
+  IsComplete = (x : A₀) → IsContr ((y : A₀) × (e : A₁ y x) × IsNeutral e)
+
+  -- All of these are propositions.
+  pub InnerSegal₂-prop : IsProp InnerSegal₂
+  InnerSegal₂-prop = Π_prop λ x. Π_prop λ y. Π_prop λ z. Π_prop λ f. Π_prop λ g. IsContr-prop
+
+  pub IsRightNeutral-prop : {x y : A₀} (e : A₁ x y) → IsProp (IsRightNeutral e)
+  IsRightNeutral-prop e = Π_prop λ z. Π_prop λ h. IsContr-prop
+
+  pub IsLeftNeutral-prop : {x y : A₀} (e : A₁ x y) → IsProp (IsLeftNeutral e)
+  IsLeftNeutral-prop e = Π_prop λ w. Π_prop λ k. IsContr-prop
+
+  pub IsNeutral-prop : {x y : A₀} (e : A₁ x y) → IsProp (IsNeutral e)
+  IsNeutral-prop e = ×_prop (IsRightNeutral-prop e) (IsLeftNeutral-prop e)
+
+  pub IsComplete-prop : IsProp IsComplete
+  IsComplete-prop = Π_prop λ x. IsContr-prop
+
+  -- ── 3. CK Lemma 5.2: neutral iff composition with e is an equivalence
+
+  mod _ (seg : InnerSegal₂) where
+    -- "g after f", the edge of the centre of the Λ²₁ fillers.
+    abbrev pub comp : {x y z : A₀} → A₁ x y → A₁ y z → A₁ x z
+    comp {x} {y} {z} f g = (seg x y z f g).0.0
+
+    pub comp-triangle : {x y z : A₀} (f : A₁ x y) (g : A₁ y z) → A₂ x y z f (comp f g) g
+    comp-triangle {x} {y} {z} f g = (seg x y z f g).0.1
+
+    -- Precomposition with e : A₁ x y, as a map A₁ y z → A₁ x z.
+    abbrev pub precomp-e : {x y : A₀} (e : A₁ x y) (z : A₀) → A₁ y z → A₁ x z
+    precomp-e e z g = comp e g
+
+    -- Postcomposition with e : A₁ x y, as a map A₁ w x → A₁ w y.
+    abbrev pub postcomp-e : {x y : A₀} (e : A₁ x y) (w : A₀) → A₁ w x → A₁ w y
+    postcomp-e e w a = comp a e
+
+    -- The fibres of precomposition are the Λ²₀ fillers, those of
+    -- postcomposition the Λ²₂ fillers.
+    pub fibre-precomp :
+        {x y : A₀} (e : A₁ x y) (z : A₀) (h : A₁ x z) → Fiber (precomp-e e z) h ≃ Λ²₀-fill e h
+    fibre-precomp {x} {y} e z = fibre-centre-map (λ g h. A₂ x y z e h g) λ g. seg x y z e g
+
+    pub fibre-postcomp :
+        {x y : A₀} (e : A₁ x y) (w : A₀) (k : A₁ w y) → Fiber (postcomp-e e w) k ≃ Λ²₂-fill e k
+    fibre-postcomp {x} {y} e w = fibre-centre-map (λ a k. A₂ w x y a k e) λ a. seg w x y a e
+
+    pub right-neutral→precomp-equiv :
+        {x y : A₀} (e : A₁ x y) → IsRightNeutral e → (z : A₀) → IsEquiv (precomp-e e z)
+    right-neutral→precomp-equiv {x} {y} e rn z =
+        contr_fibres→centre-map-equiv (λ g h. A₂ x y z e h g) (λ g. seg x y z e g) (rn z)
+
+    pub precomp-equiv→right-neutral :
+        {x y : A₀} (e : A₁ x y) → ((z : A₀) → IsEquiv (precomp-e e z)) → IsRightNeutral e
+    precomp-equiv→right-neutral {x} {y} e pe z =
+        centre-map-equiv→contr_fibres (λ g h. A₂ x y z e h g) (λ g. seg x y z e g) (pe z)
+
+    pub left-neutral→postcomp-equiv :
+        {x y : A₀} (e : A₁ x y) → IsLeftNeutral e → (w : A₀) → IsEquiv (postcomp-e e w)
+    left-neutral→postcomp-equiv {x} {y} e ln w =
+        contr_fibres→centre-map-equiv (λ a k. A₂ w x y a k e) (λ a. seg w x y a e) (ln w)
+
+    pub postcomp-equiv→left-neutral :
+        {x y : A₀} (e : A₁ x y) → ((w : A₀) → IsEquiv (postcomp-e e w)) → IsLeftNeutral e
+    postcomp-equiv→left-neutral {x} {y} e pe w =
+        centre-map-equiv→contr_fibres (λ a k. A₂ w x y a k e) (λ a. seg w x y a e) (pe w)
+
+  -- ── 4. CK Lemma 5.7: a complete type has a self-edge at every point
+  --
+  -- No Segal condition is used.  Is s₀₀ y neutral?  Not at level 2: see the
+  -- magma below.  With a level-3 associator it is (the step of CK Lemma 5.8).
+
+  mod _ (cpl : IsComplete) (y : A₀) where
+    -- The neutral edge into y and its source.
+    abbrev pub src : A₀
+    src = (cpl y).0.0
+
+    abbrev pub e : A₁ src y
+    e = (cpl y).0.1
+
+    abbrev pub e-neutral : IsNeutral e
+    e-neutral = (cpl y).0.2
+
+    -- Fill the Λ²₀ horn (e, e): the triangle S₀₀ y with faces e, e, s₀₀ y.
+    abbrev pub s₀₀ : A₁ y y
+    s₀₀ = (e-neutral.0 y e).0.0
+
+    abbrev pub S₀₀ : A₂ src y y e e s₀₀
+    S₀₀ = (e-neutral.0 y e).0.1
+
+-- ── 5. At level 2, s₀₀ need not be neutral
+--
+-- A₀ = 1, A₁ = Bool with "g after f" = mul g f, where a = true, b = false,
+-- and a·a = b, a·b = b·a = b·b = a.  Translation by a (on either side) is
+-- negation, so a is neutral; right translation by b is constant, so b is
+-- not.  Hence the type is complete, s₀₀ satisfies s₀₀·a = a, so s₀₀ = b,
+-- and s₀₀ is not neutral.
+
+abbrev pub mul : Bool → Bool → Bool
+mul true true = false
+mul true false = true
+mul false true = true
+mul false false = true
+
+abbrev pub Magma₀ : Type 0
+Magma₀ = Unit {0}
+
+abbrev pub Magma₁ : Magma₀ → Magma₀ → Type 0
+Magma₁ x y = Bool
+
+abbrev pub Magma₂ : (x y z : Magma₀) → Magma₁ x y → Magma₁ x z → Magma₁ y z → Type 0
+Magma₂ x y z f h g = mul g f ≡ h
+
+magma-seg : InnerSegal₂ Magma₀ Magma₁ Magma₂
+magma-seg x y z f g = Singl-contr (mul g f)
+
+abbrev flip : Bool → Bool
+flip true = false
+flip false = true
+
+right-a-flip : (b : Bool) → mul (flip b) true ≡ b
+right-a-flip true = refl
+right-a-flip false = refl
+
+flip-right-a : (b : Bool) → flip (mul b true) ≡ b
+flip-right-a true = refl
+flip-right-a false = refl
+
+left-a-flip : (b : Bool) → mul true (flip b) ≡ b
+left-a-flip true = refl
+left-a-flip false = refl
+
+flip-left-a : (b : Bool) → flip (mul true b) ≡ b
+flip-left-a true = refl
+flip-left-a false = refl
+
+pub a-neutral : IsNeutral Magma₀ Magma₁ Magma₂ true
+a-neutral =
+    (λ z h.
+        (iso_to_equiv {A = Bool} {B = Bool} record {
+          fun = λ g. mul g true;
+          inv = flip;
+          rinv = right-a-flip;
+          linv = flip-right-a;
+        }).1
+          h,
+      λ w k.
+        (iso_to_equiv {A = Bool} {B = Bool}
+            record { fun = λ f. mul true f; inv = flip; rinv = left-a-flip; linv = flip-left-a }).1
+          k)
+
+no-right-b : (g : Bool) → mul g false ≡ false → ⊥
+no-right-b true p = true≢false p
+no-right-b false p = true≢false p
+
+pub b-not-right-neutral : IsRightNeutral Magma₀ Magma₁ Magma₂ false → ⊥
+b-not-right-neutral r = no-right-b (r tt false).0.0 (r tt false).0.1
+
+magma-contraction :
+    (u : (y : Magma₀) × (e : Bool) × IsNeutral Magma₀ Magma₁ Magma₂ e) → u ≡ (tt, true, a-neutral)
+magma-contraction (tt, true, n) =
+    λ i. (tt, true, IsNeutral-prop Magma₀ Magma₁ Magma₂ true n a-neutral i)
+magma-contraction (tt, false, n) = absurd (b-not-right-neutral n.0)
+
+pub magma-complete : IsComplete Magma₀ Magma₁ Magma₂
+magma-complete x = ((tt, true, a-neutral), magma-contraction)
+
+no-idempotent : (u : Bool) → mul u u ≡ u → ⊥
+no-idempotent true p = false≢true p
+no-idempotent false p = true≢false p
+
+-- If s₀₀ were neutral, completeness would give s₀₀ ≡ e, and then
+-- S₀₀ : mul e e ≡ e, which fails for both values of e.
+pub s₀₀-not-neutral :
+    IsNeutral Magma₀ Magma₁ Magma₂ (s₀₀ Magma₀ Magma₁ Magma₂ magma-complete tt) → ⊥
+s₀₀-not-neutral n = no-idempotent (e Magma₀ Magma₁ Magma₂ magma-complete tt) (
+    subst
+      (λ s.
+        mul s (e Magma₀ Magma₁ Magma₂ magma-complete tt) ≡ e Magma₀ Magma₁ Magma₂ magma-complete tt)
+      (λ i. ((magma-complete tt).1 (tt, s₀₀ Magma₀ Magma₁ Magma₂ magma-complete tt, n) i).1)
+      (S₀₀ Magma₀ Magma₁ Magma₂ magma-complete tt))

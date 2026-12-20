@@ -1,0 +1,28 @@
+-- sst.Base.UaPaths — paths over ua in a type of functions.
+-- A path over ua e from f to g is the same as a
+-- homotopy f ~ g ∘ e.0. The map from paths to homotopies evaluates at the
+-- glued points; it is an equivalence because, with g fixed, both kinds of
+-- data over a varying f form contractible totals.
+
+from sst.Base.Acyclic use retract_contr
+from std.Equiv use Cosingl-contr, IsContr, IsEquiv, cosingl_p_contr, fiberwise_IsEquiv, ◌≃◌
+from std.Path use Cosingl, PathP, fun_ext, fun_ext⁻, refl, ◌≡◌
+from std.Univalence use ua
+
+mod _ {ℓ κ} {A B : Type ℓ} (e : A ≃ B) {C : Type κ} where
+  -- Evaluate a path over ua e at the glued points vin i a (e.0 a).
+  unfoldable pub ua→⁻¹ :
+      (f : A → C) (g : B → C) → PathP (λ i. ua e i → C) f g → (a : A) → f a ≡ g (e.0 a)
+  ua→⁻¹ f g q a = λ i. q i (vin i a (e.0 a))
+
+  homotopies-contr : (g : B → C) → IsContr ((f : A → C) × ((a : A) → f a ≡ g (e.0 a)))
+  unfolding fun_ext⁻
+  homotopies-contr g =
+      retract_contr {B = Cosingl λ a. g (e.0 a)} (λ w. (w.0, fun_ext w.1))
+        (λ v. (v.0, fun_ext⁻ v.1)) (λ w. refl) (Cosingl-contr λ a. g (e.0 a))
+
+  pub ua→⁻¹-equiv : (f : A → C) (g : B → C) → IsEquiv (ua→⁻¹ f g)
+  ua→⁻¹-equiv f g =
+      fiberwise_IsEquiv {P = λ f'. PathP (λ i. ua e i → C) f' g}
+        {Q = λ f'. (a : A) → f' a ≡ g (e.0 a)} (λ f'. ua→⁻¹ f' g)
+        (cosingl_p_contr (λ i. ua e i → C) g) (homotopies-contr g) f

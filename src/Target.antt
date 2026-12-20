@@ -1,0 +1,148 @@
+-- sst.Target — classifiers, matching types and the Boundary specification.
+--
+-- A program consists of classifiers F n in V, matching types M n X
+-- in U, and extension equivalences F (n+1) ≃ Σ (X : F n), (M n X → U) over F n.
+-- Boundary asks, at each fixed numeral k, for comparisons e_k : F k ≃ R_k
+-- with the standard Reedy telescope and M_k X ≃ B_{k+1}(e_k X). The explicit
+-- telescopes grow with k. This module
+--   * proves the step once: e_k and a matching comparison give e_{k+1}, with
+--     the projection square by construction (`next_comparison`);
+--   * writes the telescope R_0, …, R_3 and the boundaries B_1, …, B_4
+--     out by hand (cells labelled by increasing cardinality, then
+--     lexicographically);
+--   * states Boundary through k = 2 (`BoundaryTo2`) and k = 3 (`BoundaryTo3`).
+
+from std.Equiv use
+    comp_equiv, comp_iso, equiv_to_iso, iso_to_equiv, Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.Nat use suc, zero, ℕ
+from std.Path use ap, fun_ext, refl, ◌≡◌
+
+-- Families over equivalent types are equivalent: precompose with the inverse.
+unfoldable pub families_equiv {ℓ ℓ' κ} :
+    {A : Type ℓ} {B : Type ℓ'} → A ≃ B → (A → Type κ) ≃ (B → Type κ)
+families_equiv e = iso_to_equiv record {
+  fun = λ φ b. φ ((equiv_to_iso e).inv b);
+  inv = λ ψ a. ψ (e.0 a);
+  rinv = λ ψ. fun_ext λ b. ap ψ ((equiv_to_iso e).rinv b);
+  linv = λ φ. fun_ext λ a. ap φ ((equiv_to_iso e).linv a);
+}
+
+mod _ {ℓ} where
+  -- The step from k to k + 1:
+  -- apply the extension, precompose families with the inverse matching
+  -- comparison, reindex the base by e_k.
+  unfoldable pub next_comparison :
+      {A R : Type (ℓ + 1)} (MA : A → Type ℓ) (B : R → Type ℓ) (e : A ≃ R)
+      → ((X : A) → MA X ≃ B (e.0 X))
+      → ((X : A) × (MA X → Type ℓ)) ≃ ((Y : R) × (B Y → Type ℓ))
+  next_comparison MA B e c =
+      comp_equiv (Σ_cong_equiv_snd λ X. families_equiv {ℓ, ℓ, ℓ} (c X))
+        (Σ_cong_equiv_fst (λ Y. B Y → Type ℓ) e)
+
+  -- Its projection square commutes on the nose.
+  pub next_comparison-square :
+      {A R : Type (ℓ + 1)} (MA : A → Type ℓ) (B : R → Type ℓ) (e : A ≃ R)
+      (c : (X : A) → MA X ≃ B (e.0 X)) (u : (X : A) × (MA X → Type ℓ))
+      → ((next_comparison MA B e c).0 u).0 ≡ e.0 u.0
+  unfolding next_comparison Σ_cong_equiv_snd Σ_cong_equiv_fst comp_iso
+  next_comparison-square MA B e c u = refl
+
+  -- The standard Reedy telescope through height 3, and its boundaries.
+  abbrev pub R₀ : Type (ℓ + 1)
+  R₀ = Type ℓ
+
+  abbrev pub B₁ : R₀ → Type ℓ
+  B₁ X = X × X
+
+  abbrev pub R₁ : Type (ℓ + 1)
+  R₁ = (X : R₀) × (B₁ X → Type ℓ)
+
+  -- Vertices 0, 1, 2; edges 01, 02, 12.
+  abbrev pub B₂ : R₁ → Type ℓ
+  B₂ Y = (x₀ : Y.0) × (x₁ : Y.0) × (x₂ : Y.0) × Y.1 (x₀, x₁) × Y.1 (x₀, x₂) × Y.1 (x₁, x₂)
+
+  abbrev pub R₂ : Type (ℓ + 1)
+  R₂ = (Y : R₁) × (B₂ Y → Type ℓ)
+
+  -- Vertices 0–3; edges 01, 02, 03, 12, 13, 23; triangles 012, 013, 023, 123.
+  abbrev pub B₃ : R₂ → Type ℓ
+  B₃ Z =
+      (x₀ : Z.0.0) × (x₁ : Z.0.0) × (x₂ : Z.0.0) × (x₃ : Z.0.0) × (e₀₁ : Z.0.1 (x₀, x₁))
+      × (e₀₂ : Z.0.1 (x₀, x₂)) × (e₀₃ : Z.0.1 (x₀, x₃)) × (e₁₂ : Z.0.1 (x₁, x₂)) × (e₁₃ : Z.0.1
+          (x₁, x₃))
+      × (e₂₃ : Z.0.1 (x₂, x₃)) × Z.1 (x₀, x₁, x₂, e₀₁, e₀₂, e₁₂)
+      × Z.1 (x₀, x₁, x₃, e₀₁, e₀₃, e₁₃)
+      × Z.1 (x₀, x₂, x₃, e₀₂, e₀₃, e₂₃)
+      × Z.1 (x₁, x₂, x₃, e₁₂, e₁₃, e₂₃)
+
+  abbrev pub R₃ : Type (ℓ + 1)
+  R₃ = (Z : R₂) × (B₃ Z → Type ℓ)
+
+  -- Vertices 0–4; edges 01, 02, 03, 04, 12, 13, 14, 23, 24, 34; triangles
+  -- 012, 013, 014, 023, 024, 034, 123, 124, 134, 234; tetrahedra 0123, 0124,
+  -- 0134, 0234, 1234, each over its tuple in B₃'s field order.
+  abbrev pub B₄ : R₃ → Type ℓ
+  B₄ W =
+      (x₀ : W.0.0.0) × (x₁ : W.0.0.0) × (x₂ : W.0.0.0) × (x₃ : W.0.0.0) × (x₄ : W.0.0.0)
+      × (e₀₁ : W.0.0.1 (x₀, x₁)) × (e₀₂ : W.0.0.1 (x₀, x₂)) × (e₀₃ : W.0.0.1 (x₀, x₃))
+      × (e₀₄ : W.0.0.1 (x₀, x₄)) × (e₁₂ : W.0.0.1 (x₁, x₂)) × (e₁₃ : W.0.0.1 (x₁, x₃))
+      × (e₁₄ : W.0.0.1 (x₁, x₄)) × (e₂₃ : W.0.0.1 (x₂, x₃)) × (e₂₄ : W.0.0.1 (x₂, x₄))
+      × (e₃₄ : W.0.0.1 (x₃, x₄)) × (f₀₁₂ : W.0.1 (x₀, x₁, x₂, e₀₁, e₀₂, e₁₂)) × (f₀₁₃ : W.0.1
+          (x₀, x₁, x₃, e₀₁, e₀₃, e₁₃))
+      × (f₀₁₄ : W.0.1 (x₀, x₁, x₄, e₀₁, e₀₄, e₁₄)) × (f₀₂₃ : W.0.1 (x₀, x₂, x₃, e₀₂, e₀₃, e₂₃))
+      × (f₀₂₄ : W.0.1 (x₀, x₂, x₄, e₀₂, e₀₄, e₂₄)) × (f₀₃₄ : W.0.1 (x₀, x₃, x₄, e₀₃, e₀₄, e₃₄))
+      × (f₁₂₃ : W.0.1 (x₁, x₂, x₃, e₁₂, e₁₃, e₂₃)) × (f₁₂₄ : W.0.1 (x₁, x₂, x₄, e₁₂, e₁₄, e₂₄))
+      × (f₁₃₄ : W.0.1 (x₁, x₃, x₄, e₁₃, e₁₄, e₃₄)) × (f₂₃₄ : W.0.1 (x₂, x₃, x₄, e₂₃, e₂₄, e₃₄))
+      × W.1 (x₀, x₁, x₂, x₃, e₀₁, e₀₂, e₀₃, e₁₂, e₁₃, e₂₃, f₀₁₂, f₀₁₃, f₀₂₃, f₁₂₃)
+      × W.1 (x₀, x₁, x₂, x₄, e₀₁, e₀₂, e₀₄, e₁₂, e₁₄, e₂₄, f₀₁₂, f₀₁₄, f₀₂₄, f₁₂₄)
+      × W.1 (x₀, x₁, x₃, x₄, e₀₁, e₀₃, e₀₄, e₁₃, e₁₄, e₃₄, f₀₁₃, f₀₁₄, f₀₃₄, f₁₃₄)
+      × W.1 (x₀, x₂, x₃, x₄, e₀₂, e₀₃, e₀₄, e₂₃, e₂₄, e₃₄, f₀₂₃, f₀₂₄, f₀₃₄, f₂₃₄)
+      × W.1 (x₁, x₂, x₃, x₄, e₁₂, e₁₃, e₁₄, e₂₃, e₂₄, e₃₄, f₁₂₃, f₁₂₄, f₁₃₄, f₂₃₄)
+
+  -- One internal program: classifiers, matching types and extensions. The
+  -- drop F (n+1) → F n is the first projection after the extension.
+  pub record Program : Type (ℓ + 2) where
+    pub F : ℕ → Type (ℓ + 1)
+    pub M : (n : ℕ) → F n → Type ℓ
+    pub ext : (n : ℕ) → F (suc n) ≃ ((X : F n) × (M n X → Type ℓ))
+
+  -- Boundary through height 2: a comparison at the vertices, and matching
+  -- comparisons at k = 0, 1, 2, each over the comparison that the earlier
+  -- ones induce.
+  pub record BoundaryTo2 (P : Program) : Type (ℓ + 1) where
+    pub e₀ : P.F zero ≃ R₀
+    pub c₀ : (X : P.F zero) → P.M zero X ≃ B₁ (e₀.0 X)
+    pub c₁ : (X : P.F (suc zero))
+        → P.M (suc zero) X
+          ≃ B₂ ((comp_equiv (P.ext zero) (next_comparison (P.M zero) B₁ e₀ c₀)).0 X)
+    pub c₂ : (X : P.F (suc (suc zero)))
+        → P.M (suc (suc zero)) X
+          ≃ B₃ (
+              (comp_equiv (P.ext (suc zero)) (
+                  next_comparison
+                    (P.M (suc zero))
+                    B₂
+                    (comp_equiv (P.ext zero) (next_comparison (P.M zero) B₁ e₀ c₀))
+                    c₁)).0
+                X)
+
+  -- Boundary through height 3: Boundary through height 2, and a matching
+  -- comparison at k = 3 over the comparison that the earlier ones induce.
+  -- The field `to2` supplies the earlier comparisons.
+  pub record BoundaryTo3 (P : Program) : Type (ℓ + 1) where
+    pub to2 : BoundaryTo2 P
+    pub c₃ : (X : P.F (suc (suc (suc zero))))
+        → P.M (suc (suc (suc zero))) X
+          ≃ B₄ (
+              (comp_equiv (P.ext (suc (suc zero))) (
+                  next_comparison
+                    (P.M (suc (suc zero)))
+                    B₃
+                    (comp_equiv (P.ext (suc zero)) (
+                      next_comparison
+                        (P.M (suc zero))
+                        B₂
+                        (comp_equiv (P.ext zero) (next_comparison (P.M zero) B₁ to2.e₀ to2.c₀))
+                        to2.c₁))
+                    to2.c₂)).0
+                X)

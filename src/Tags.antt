@@ -1,0 +1,19 @@
+-- sst.Tags — whole column tags and their combinatorics.
+
+-- Tags T(p, t): a bit selector with a proof selector; composition is
+-- function composition.
+pub mod Columns
+-- Inductive finite ordinals, their order, finite universal tests.
+pub mod Fin
+-- Explicit enumerations and their closure properties.
+pub mod Enumeration
+-- Classification of tags by increasing maps; finite enumeration.
+pub mod Finite
+-- Dependent sections on tags, evaluated on selections.
+pub mod Sections
+-- Lexicographic lists of vertices and the ordered enumeration of tags.
+pub mod Order
+-- Sections over Fin n as tuples; ordered rows of face values.
+pub mod Tuples
+-- Injectivity of composition with a tag; separation by vertices.
+pub mod Subselection

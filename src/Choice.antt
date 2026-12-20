@@ -1,0 +1,11 @@
+-- sst.Choice — the parts of the construction that use the classical
+-- hypotheses, each taken as an argument.
+
+-- Representative families: connected under ACtype, and each gives a cover.
+pub mod Families
+-- The component κ_X of saturated covers in ∥ Lab X ∥₂.
+pub mod Component
+-- The saturation parameter Sat_X, its names D, and its acyclicity.
+pub mod Saturation
+-- The supply operation from Sat_X and the block telescope.
+pub mod Operation

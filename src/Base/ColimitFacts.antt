@@ -1,0 +1,135 @@
+-- sst.Base.ColimitFacts — maps of sequential diagrams and their colimits.
+-- Levelwise equivalences give an equivalence of colimits.
+
+from sst.Base.Precompose use precompose→equiv
+from sst.Base.Sequential use
+    Cocone, SeqColim, SeqColim-htpy, SeqColim-rec, SeqColim-up, SeqDiagram, glue, to_cocone, ι
+from std.Equiv use
+    IsEquiv, comp_equiv, comp_iso, equiv_to_iso, id_equiv, inv_equiv, iso_to_equiv,
+    Σ_cong_equiv_fst, Σ_cong_equiv_snd, ◌≃◌
+from std.Nat use suc, ℕ
+from std.Path use
+    ap, fun_ext, path_j, refl, refl_∙, subst, sym, sym_∙, ∙_assoc, ∙_refl, ∙_sym, ◌∙◌, ◌≡◌
+from std.Univalence use equiv_j
+
+-- ── Generalities on equivalences
+
+-- A map homotopic to an equivalence is an equivalence.
+pub IsEquiv-htpy {ℓ ℓ'} :
+    {A : Type ℓ} {B : Type ℓ'} (f g : A → B) → ((a : A) → f a ≡ g a) → IsEquiv f → IsEquiv g
+IsEquiv-htpy f g h e = subst (λ φ. IsEquiv φ) (fun_ext h) e
+
+-- Pointwise equivalences give an equivalence of dependent functions.
+pub Π_cong_equiv {ℓ κ κ'} : {A : Type ℓ} {P : A → Type κ} {Q : A → Type κ'}
+    → ((a : A) → P a ≃ Q a)
+    → ((a : A) → P a) ≃ ((a : A) → Q a)
+Π_cong_equiv h = iso_to_equiv record {
+  fun = λ φ a. (h a).0 (φ a);
+  inv = λ ψ a. (equiv_to_iso (h a)).inv (ψ a);
+  rinv = λ ψ. fun_ext λ a. (equiv_to_iso (h a)).rinv (ψ a);
+  linv = λ φ. fun_ext λ a. (equiv_to_iso (h a)).linv (φ a);
+}
+
+-- Reindexing a dependent function along an equivalence of its domain is an
+-- equivalence (by equivalence induction).
+pub Π_precomp-equiv {ℓ κ} : {A B : Type ℓ} (Q : B → Type κ) (e : A ≃ B)
+    → IsEquiv {B = (a : A) → Q (e.0 a)} λ (φ : (b : B) → Q b) (a : A). φ (e.0 a)
+Π_precomp-equiv {B = B} Q e =
+    equiv_j
+      (λ A' e'. IsEquiv {B = (a : A') → Q (e'.0 a)} λ (φ : (b : B) → Q b) (a : A'). φ (e'.0 a))
+      (id_equiv ((b : B) → Q b)).1 e
+
+pub Π_precomp_equiv {ℓ κ} :
+    {A B : Type ℓ} (Q : B → Type κ) (e : A ≃ B) → ((b : B) → Q b) ≃ ((a : A) → Q (e.0 a))
+Π_precomp_equiv Q e = (λ φ a. φ (e.0 a), Π_precomp-equiv Q e)
+
+-- Concatenation with a fixed path on the right is an equivalence.
+pub ∙-right_equiv {ℓ} : {A : Type ℓ} {a b c : A} (q : b ≡ c) → (a ≡ b) ≃ (a ≡ c)
+∙-right_equiv q = iso_to_equiv record {
+  fun = λ r. r ∙ q;
+  inv = λ r. r ∙ sym q;
+  rinv = λ r. ∙_assoc r (sym q) q ∙ ap (λ t. r ∙ t) (sym_∙ q) ∙ ∙_refl r;
+  linv = λ r. ∙_assoc r q (sym q) ∙ ap (λ t. r ∙ t) (∙_sym q) ∙ ∙_refl r;
+}
+
+-- ap of a composite path.
+pub ap-∙ {ℓ κ} : {A : Type ℓ} {B : Type κ} (F : A → B) {a b c : A} (p : a ≡ b) (q : b ≡ c)
+    → ap F (p ∙ q) ≡ ap F p ∙ ap F q
+ap-∙ F p q =
+    path_j (λ c' q'. ap F (p ∙ q') ≡ ap F p ∙ ap F q')
+      (ap (λ t. ap F t) (∙_refl p) ∙ sym (∙_refl (ap F p))) q
+
+-- ── Maps of diagrams
+
+-- A map of diagrams: maps of stages with one commuting square per transition.
+mod _ {ℓ ℓ'} {D : SeqDiagram {ℓ}} {E : SeqDiagram {ℓ'}} (f : (n : ℕ) → D.obj n → E.obj n)
+    (sq : (n : ℕ) (x : D.obj n) → E.map n (f n x) ≡ f (suc n) (D.map n x)) where
+  -- The induced map of colimits.
+  unfoldable pub SeqColim-map : SeqColim D → SeqColim E
+  SeqColim-map (ι n x) = ι n (f n x)
+  SeqColim-map (glue n x i) = ((λ j. glue n (f n x) j) ∙ ap (ι (suc n)) (sq n x)) i
+
+  -- Precomposition on cocones.
+  abbrev pub cocone-map {κ} : {Z : Type κ} → Cocone E Z → Cocone D Z
+  cocone-map c = (λ n x. c.0 n (f n x), λ n x. c.1 n (f n x) ∙ ap (c.0 (suc n)) (sq n x))
+
+  -- Precomposition with SeqColim-map is cocone-map, under the universal property.
+  pub SeqColim-map-cocone {κ} : {Z : Type κ} (F : SeqColim E → Z) (y : SeqColim D)
+      → SeqColim-rec (cocone-map (to_cocone F)) y ≡ F (SeqColim-map y)
+  unfolding SeqColim-rec to_cocone SeqColim-map
+  SeqColim-map-cocone F =
+      SeqColim-htpy (SeqColim-rec (cocone-map (to_cocone F))) (λ y. F (SeqColim-map y))
+        (λ n x. refl)
+        λ n x. refl_∙ _ ∙ ap-∙ F (λ j. glue n (f n x) j) (ap (ι (suc n)) (sq n x)) ∙ sym (∙_refl _)
+
+  -- If cocone-map is an equivalence for a vertex Z, then so is precomposition
+  -- with SeqColim-map on maps into Z.
+  pub SeqColim-map-precomp {κ} : {Z : Type κ}
+      → IsEquiv (cocone-map {Z = Z})
+      → IsEquiv {B = SeqColim D → Z} λ (F : SeqColim E → Z) (y : SeqColim D). F (SeqColim-map y)
+  unfolding SeqColim-up comp_iso
+  SeqColim-map-precomp {Z = Z} ce =
+      IsEquiv-htpy chain.0 (λ (F : SeqColim E → Z) (y : SeqColim D). F (SeqColim-map y))
+        (λ F. fun_ext (SeqColim-map-cocone F)) chain.1
+    where
+      chain : (SeqColim E → Z) ≃ (SeqColim D → Z)
+      chain = comp_equiv SeqColim-up (comp_equiv (cocone-map, ce) (inv_equiv SeqColim-up))
+
+-- Levelwise equivalences with commuting squares give an equivalence of
+-- colimits.
+mod _ {ℓ} {D E : SeqDiagram {ℓ}} (e : (n : ℕ) → D.obj n ≃ E.obj n)
+    (sq : (n : ℕ) (x : D.obj n) → E.map n ((e n).0 x) ≡ (e (suc n)).0 (D.map n x)) where
+  abbrev f : (n : ℕ) → D.obj n → E.obj n
+  f n = (e n).0
+
+  -- cocone-map is the composite of two equivalences: on the paths, reindexing
+  -- along e n and concatenation with the squares; on the maps, precomposition.
+  cocone-map-equiv {κ} : {Z : Type κ} → IsEquiv (cocone-map {D = D} {E = E} f sq {Z = Z})
+  unfolding comp_iso Σ_cong_equiv_snd Σ_cong_equiv_fst Π_cong_equiv Π_precomp_equiv ∙-right_equiv
+  cocone-map-equiv {Z = Z} =
+      IsEquiv-htpy chain.0 (cocone-map {D = D} {E = E} f sq {Z = Z}) (λ c. refl) chain.1
+    where
+      paths : (u : (n : ℕ) → E.obj n → Z)
+          → ((n : ℕ) (y : E.obj n) → u n y ≡ u (suc n) (E.map n y))
+            ≃ ((n : ℕ) (x : D.obj n) → u n (f n x) ≡ u (suc n) (f (suc n) (D.map n x)))
+      paths u = Π_cong_equiv λ n.
+          comp_equiv (Π_precomp_equiv (λ y. u n y ≡ u (suc n) (E.map n y)) (e n))
+            (Π_cong_equiv λ x. ∙-right_equiv (ap (u (suc n)) (sq n x)))
+
+      maps : ((n : ℕ) → E.obj n → Z) ≃ ((n : ℕ) → D.obj n → Z)
+      maps = Π_cong_equiv λ n. Π_precomp_equiv (λ y. Z) (e n)
+
+      chain : Cocone E Z ≃ Cocone D Z
+      chain =
+          comp_equiv (Σ_cong_equiv_snd paths)
+            (Σ_cong_equiv_fst (λ v. (n : ℕ) (x : D.obj n) → v n x ≡ v (suc n) (D.map n x)) maps)
+
+  -- The induced map of colimits is an equivalence.
+  pub SeqColim-map-equiv : IsEquiv (SeqColim-map {D = D} {E = E} f sq)
+  SeqColim-map-equiv =
+      precompose→equiv (SeqColim-map {D = D} {E = E} f sq)
+        (SeqColim-map-precomp {D = D} {E = E} f sq cocone-map-equiv)
+        (SeqColim-map-precomp {D = D} {E = E} f sq cocone-map-equiv)
+
+  pub SeqColim-equiv : SeqColim D ≃ SeqColim E
+  SeqColim-equiv = (SeqColim-map {D = D} {E = E} f sq, SeqColim-map-equiv)

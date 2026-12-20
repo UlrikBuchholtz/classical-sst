@@ -1,0 +1,12 @@
+-- sst.Comparison — the comparisons of the run of renewal steps with the
+-- ordered faces, giving Boundary through height 3.
+
+pub mod Equivs
+pub mod Faces
+pub mod Step
+pub mod Coherence
+pub mod Run
+pub mod Centre
+pub mod CoherenceGeneric
+pub mod CentreGeneric
+pub mod CentreTests

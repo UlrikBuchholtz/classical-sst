@@ -1,0 +1,721 @@
+-- sst.Cat.Nerve — nerves of precategories at all heights.
+-- The supply operation is a parameter.
+--
+-- * The terminal SST (all fillers Unit) as a strict point, with every row
+--   and every total contractible, by induction on the stage (row rule).
+-- * For a precategory C, the strict point N C: vertices Ob, E₀ = Hom,
+--   E₁ = composition equations, E_{k+2} = Unit.
+-- * Row induction (`θ`, `Θ`): a total of N C at height n+2 is a good
+--   skeleton (sst.Cat.NerveCore) on n+3 vertices, through skel₁.
+-- * N C is semi-Segal at every height.
+-- * N C is complete iff C is univalent, through the reading of the
+--   triangles of its 2-truncation as composition equations
+--   (`triangles-hold`).
+
+from sst.Base.ColimitFacts use IsEquiv-htpy
+from sst.Base.EquivTransport use equiv-coh-subst
+from sst.Cat.Level2 use IsComplete as IsComplete₂
+from sst.Cat.NerveCore use DecS, Edge, GS, Good, Good-prop, H, Precat, core₀₁, proj-equiv, φ
+from sst.Cat.Segal use
+    A₁, A₂, Dec, IsComplete, IsSemiSegal, X₂, as-Tr₂, cancel-left, comp-IsEquiv, d₀, d₀-v₀, edge₀₁,
+    liftP₁, seg, seg-path, seg-path₀, tgt, vrowD, vrowD-face, vrowD-skel, vtx₀, v₀ᵍ, ε₀₁, ν₀, ν₁
+from sst.Cat.Simplices use
+    D₁, Fn, G, L, R, SST, Strict, Top, face, lawc, lift₁, point, restriction₁, skel, skel₁, up, 𝔾c
+from sst.Cat.Splits use e01, e02, e12, tag-diag, tag-over, v₀
+from sst.Cat.Univalent use Tri, Tri-prop, Units, Univalent, complete-transfer, complete↔univalent
+from sst.Comparison.Equivs use back, subst_equiv, ×_equiv, Π_equiv, Σ_over
+from sst.Comparison.Faces use L₁, edge-values, edges₂, flatten₂, triangle-vertices, vertices₁
+from sst.Comparison.Run use restriction-at
+from sst.Placement.Iteration use M, run
+from sst.Placement.Step use Grades, Laws, advance, assembled
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use start, start_of
+from sst.Tags.Columns use Tag, id, ◌∘◌
+from sst.Tags.Fin use Fin, first, next
+from sst.Tags.Finite use tag-path, tags-set
+from sst.Tags.Sections use apd
+from sst.Tags.Tuples use ordering, tag
+from sst.Target use B₂
+from std.Equiv use
+    IsContr, IsEquiv, Iso, comp_equiv, comp_iso, equiv_to_iso, id_equiv, iso_to_equiv, Π_contr,
+    Σ_cong_equiv_fst, Σ_cong_equiv_snd, Σ_contr, ◌≃◌
+from std.HLevel use ×_prop, Σ_prop_path
+from std.Nat use suc, zero, ℕ
+from std.Path use
+    ap, path_j, refl, refl_∙, subst, subst_refl, sym, sym_refl, ∙-∙⁻¹, ∙_refl, ∙⁻¹-∙, ◌∙⁻¹◌, ◌∙◌,
+    ◌≡◌
+
+-- ── Path helpers
+
+pub ap-∙ {ℓ ℓ'} : {A : Type ℓ} {B : Type ℓ'} (f : A → B) {a b c : A} (p : a ≡ b) (q : b ≡ c)
+    → ap f (p ∙ q) ≡ ap f p ∙ ap f q
+ap-∙ f p q =
+    path_j (λ c q. ap f (p ∙ q) ≡ ap f p ∙ ap f q) (ap (ap f) (∙_refl p) ∙ sym (∙_refl (ap f p))) q
+
+pub post-∙-equiv {ℓ} :
+    {A : Type ℓ} {a b c : A} (r : b ≡ c) → IsEquiv {A = a ≡ b} {B = a ≡ c} λ p. p ∙ r
+post-∙-equiv r =
+    (iso_to_equiv record {
+      fun = λ p. p ∙ r;
+      inv = λ p. p ∙⁻¹ r;
+      rinv = λ p. ∙⁻¹-∙ p r;
+      linv = λ p. ∙-∙⁻¹ p r;
+    }).1
+
+pub refls₃ {ℓ ℓ'} : {A : Type ℓ} {B : Type ℓ'} (f : A → B) (a : A)
+    → ap f (sym (refl {a = a})) ∙ (sym (refl {a = f a}) ∙ sym (refl {a = f a})) ≡ refl
+refls₃ f a =
+    (λ i. ap f (sym_refl {a = a} i) ∙ (sym (refl {a = f a}) ∙ sym refl))
+    ∙ (refl_∙ (sym (refl {a = f a}) ∙ sym refl)
+        ∙ ((λ i. sym_refl {a = f a} i ∙ sym_refl {a = f a} i) ∙ refl_∙ refl))
+
+-- Paths in a based path fibration.
+pub fib-path {ℓ ℓ'} :
+    {A : Type ℓ} {B : Type ℓ'} (f : A → B) (b : B) {x y : A} (q : x ≡ y) (p₁ : b ≡ f x)
+    (p₂ : b ≡ f y)
+    → p₁ ∙ ap f q ≡ p₂
+    → ◌≡◌ {A = (z : A) × (b ≡ f z)} (x, p₁) (y, p₂)
+fib-path {A = A} f b {x = x} q p₁ =
+    path_j
+      (λ y q. (p₂ : b ≡ f y) → p₁ ∙ ap f q ≡ p₂ → ◌≡◌ {A = (z : A) × (b ≡ f z)} (x, p₁) (y, p₂))
+      (λ p₂ h i. (x, (sym (∙_refl p₁) ∙ h) i)) q
+
+-- ── The terminal SST, for any grades
+
+mod _ {ℓ} (op : Operation {ℓ}) (𝔾 : Grades) (law : Laws 𝔾) where
+  abbrev pub terminal : Strict op 𝔾 law
+  terminal = record { base = Unit {ℓ}; ext = λ n X b. Unit {ℓ} }
+
+  pub unit-contr : IsContr (Unit {ℓ})
+  unit-contr = (tt, λ u. refl)
+
+  pub terminal-rows : (n m : ℕ) → IsContr (L op 𝔾 law n (point op 𝔾 law terminal n) m)
+  unfolding run point start_of start advance assembled
+  terminal-rows zero m = Π_contr λ v. unit-contr
+  terminal-rows (suc n) m = Σ_contr (terminal-rows n (suc m)) λ x. Π_contr λ t. unit-contr
+
+  -- Every total of the terminal SST is contractible.
+  pub terminal-tops : (n : ℕ) → IsContr (Top op 𝔾 law n (point op 𝔾 law terminal n))
+  unfolding run point Top
+  terminal-tops zero = unit-contr
+  terminal-tops (suc n) = Σ_contr (terminal-rows n zero) λ b. unit-contr
+
+-- ── Row-level décalage paths, for any truncation (mirror recursion)
+--
+-- Each statement S k m satisfies S (suc k) m ≡ S k (suc m) by conversion,
+-- with a literal base k = 0, where every path is a composite of refls.
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  -- A copy of Simplices.skel-face that unfolds.
+  unfoldable pub sf :
+      (k : ℕ) (X : Fn op (𝔾c op) (lawc op) (suc k)) {d m : ℕ}
+      (s : (G op (𝔾c op) (lawc op) (suc k)).T d m) (x : L op (𝔾c op) (lawc op) (suc k) X m)
+      → skel op (𝔾c op) (lawc op) k X d (R op (𝔾c op) (lawc op) (suc k) X s x)
+        ≡ R op
+            (𝔾c op)
+            (lawc op)
+            (suc zero)
+            (D₁ op (𝔾c op) (lawc op) k X)
+            (lift₁ op (𝔾c op) (lawc op) k s)
+            (skel op (𝔾c op) (lawc op) k X m x)
+  unfolding run advance assembled up D₁ lift₁ skel
+  sf zero X s x = refl
+  sf (suc k) X s u = sf k X.0 s u.0
+
+  unfoldable pub lv : (k m : ℕ)
+      → unfold run in liftP₁ op k (v₀ᵍ op (suc k) m) ≡ ν₀ (suc (up op (𝔾c op) (lawc op) m k))
+  unfolding run up liftP₁ v₀ᵍ
+  lv zero m = refl
+  lv (suc k) m = lv k (suc m)
+
+  -- The vertex path of seg, at a row.
+  unfoldable pub SPg : (n m : ℕ)
+      → unfold run in
+        (X : Fn op (𝔾c op) (lawc op) (suc (suc n))) (u : L op (𝔾c op) (lawc op) (suc n) X.0 m)
+        → unfold run start_of start advance assembled D₁ in
+          (skel op (𝔾c op) (lawc op) n X.0 m u).0 (ε₀₁ (up op (𝔾c op) (lawc op) m n) ∘ ν₁)
+          ≡ vrowD op n X.0 m (R op (𝔾c op) (lawc op) n X.0.0 (d₀ op n m) u.0) (v₀ᵍ op n m)
+  unfolding run start_of start advance assembled D₁ vrowD
+  SPg n m X u =
+      ap (skel op (𝔾c op) (lawc op) n X.0 m u).0 (sym (d₀-v₀ op n m))
+      ∙ sym (
+          ap (λ f. f ((G op (𝔾c op) (lawc op) n).act (d₀ op n m) (v₀ᵍ op n m)))
+            (vrowD-skel op n X m u))
+      ∙ sym (ap (λ f. f (v₀ᵍ op n m)) (vrowD-face op n X.0 (d₀ op n m) u.0))
+
+  -- The face d₀ of a row.
+  abbrev pub τ₀ : (k m : ℕ)
+      → unfold run in
+        (X : Fn op (𝔾c op) (lawc op) (suc (suc (suc k))))
+        (u : L op (𝔾c op) (lawc op) (suc (suc k)) X.0 m)
+        → L op (𝔾c op) (lawc op) (suc k) X.0.0 m
+  unfolding run advance assembled
+  τ₀ k m X u = R op (𝔾c op) (lawc op) (suc k) X.0.0 (d₀ op (suc k) m) u.0
+
+  abbrev pub δY : (k m : ℕ)
+      → (G op (𝔾c op) (lawc op) (suc zero)).T
+          (up op (𝔾c op) (lawc op) m k)
+          (up op (𝔾c op) (lawc op) (suc m) k)
+  δY k m = lift₁ op (𝔾c op) (lawc op) k (d₀ op (suc k) m)
+
+  unfoldable pub cY : (k m : ℕ)
+      → unfold run in
+        ε₀₁ (up op (𝔾c op) (lawc op) (suc m) k) ∘ ν₁
+        ≡ δY k m ∘ ν₀ (suc (up op (𝔾c op) (lawc op) m k))
+  unfolding run up lift₁ d₀
+  cY zero m = refl
+  cY (suc k) m = cY k (suc m)
+
+  -- Vertex 0 of a row, read on its 1-skeleton.
+  unfoldable pub VCt : (k : ℕ)
+      → unfold run in
+        (X : Fn op (𝔾c op) (lawc op) (suc (suc k))) (m : ℕ)
+        (w : L op (𝔾c op) (lawc op) (suc k) X.0 m)
+        → unfold run start_of start advance assembled D₁ in
+          vrowD op (suc k) X m w (v₀ᵍ op (suc k) m)
+          ≡ (skel op (𝔾c op) (lawc op) k X.0 m w).0 (ν₀ (suc (up op (𝔾c op) (lawc op) m k)))
+  unfolding run start_of start advance assembled D₁
+  VCt k X m w =
+      ap (λ f. f (v₀ᵍ op (suc k) m)) (vrowD-skel op k X m w)
+      ∙ ap (skel op (𝔾c op) (lawc op) k X.0 m w).0 (lv k m)
+
+  unfoldable pub VCg : (k m : ℕ)
+      → unfold run in
+        (X : Fn op (𝔾c op) (lawc op) (suc (suc (suc k))))
+        (u : L op (𝔾c op) (lawc op) (suc (suc k)) X.0 m)
+        → unfold run start_of start advance assembled D₁ in
+          vrowD op (suc k) X.0 m (τ₀ k m X u) (v₀ᵍ op (suc k) m)
+          ≡ (skel op (𝔾c op) (lawc op) k X.0.0 m (τ₀ k m X u)).0
+              (ν₀ (suc (up op (𝔾c op) (lawc op) m k)))
+  unfolding run start_of start advance assembled D₁
+  VCg k m X u = VCt k X.0 m (τ₀ k m X u)
+
+  -- The vertex part of restriction-at is a composite of constant paths.
+  pub RAv :
+      (Y : Type ℓ) (E : (Tag zero (suc zero) → Y) → Type ℓ) {d m : ℕ}
+      (x : (u : Tag zero (suc (suc m)) → Y) × ((l : Tag (suc zero) (suc (suc m)))
+          → E λ v. u (l ∘ v)))
+      (t : Tag (suc (suc d)) (suc (suc m))) (v : Tag zero (suc (suc d)))
+      → unfold start_of start in ap (λ s. s.0 v) (restriction-at op Y E {d = d} {m = m} x t) ≡ refl
+  unfolding start_of start restriction-at
+  RAv Y E x t v = ∙_refl refl
+
+  -- The vertex paths agree.
+  pub EQ : (k m : ℕ)
+      → unfold run in
+        (X : Fn op (𝔾c op) (lawc op) (suc (suc (suc k))))
+        (u : L op (𝔾c op) (lawc op) (suc (suc k)) X.0 m)
+        → unfold run start_of start advance assembled D₁ skel up in
+          (SPg (suc k) m X u ∙ VCg k m X u)
+            ∙ ap
+                (λ s. s.0 (ν₀ (suc (up op (𝔾c op) (lawc op) m k))))
+                (sf k X.0.0 (d₀ op (suc k) m) u.0)
+          ≡ ap (skel op (𝔾c op) (lawc op) k X.0.0 (suc m) u.0).0 (cY k m)
+  unfolding run start_of start advance assembled D₁ up skel lift₁ liftP₁ d₀ v₀ᵍ vrowD sf lv SPg VCg
+      VCt cY d₀-v₀ vrowD-skel vrowD-face
+  EQ zero m X u = ∙_refl _ ∙ (λ i. refls₃ u.0.0 (ε₀₁ (suc m) ∘ ν₁) i ∙ ∙_refl refl i) ∙ ∙_refl refl
+  EQ (suc k) m X u = EQ k (suc m) X.0 u.0
+
+-- ── The nerve of a precategory, over the columns run
+
+mod _ {ℓ} (op : Operation {ℓ}) (C : Precat {ℓ}) where
+  abbrev pub E₀ : (Tag zero (suc zero) → C.Ob) → Type ℓ
+  E₀ b = C.Hom (b v₀) (b ν₁)
+
+  abbrev pub E₁ : unfold run start_of start in M op (𝔾c op) (lawc op) (suc zero) (C.Ob, E₀) → Type ℓ
+  unfolding run start_of start advance assembled
+  E₁ x = C.comp (x.1 e12) (x.1 e01) ≡ x.1 e02
+
+  -- The nerve from height 2 on: NN n is its (n+2)-truncation.
+  unfoldable pub NN : (n : ℕ) → Fn op (𝔾c op) (lawc op) (suc (suc n))
+  unfolding run start_of start advance assembled
+  NN zero = ((C.Ob, E₀), E₁)
+  NN (suc n) = (NN n, λ b. Unit {ℓ})
+
+  unfoldable pub N : (n : ℕ) → Fn op (𝔾c op) (lawc op) n
+  unfolding run start_of start
+  N zero = C.Ob
+  N (suc zero) = (C.Ob, E₀)
+  N (suc (suc n)) = NN n
+
+  pub N-link : (n : ℕ) → unfold run in (N (suc n)).0 ≡ N n
+  unfolding run N NN
+  N-link zero = refl
+  N-link (suc zero) = refl
+  N-link (suc (suc n)) = refl
+
+  -- The nerve as an SST (links refl).
+  unfoldable pub nerve : SST op (𝔾c op) (lawc op)
+  unfolding run
+  nerve = (N, N-link)
+
+  -- ── Row induction
+
+  -- The stage-1 truncation seen from NN k, and goodness of its rows.
+  abbrev pub Y : (k : ℕ) → Fn op (𝔾c op) (lawc op) (suc zero)
+  Y k = D₁ op (𝔾c op) (lawc op) (suc k) (NN k)
+
+  unfoldable pub Good-at : (k j : ℕ) → L op (𝔾c op) (lawc op) (suc zero) (Y k) j → Type ℓ
+  unfolding run start_of start advance assembled D₁ NN
+  Good-at zero j s = Good C s.0 s.1
+  Good-at (suc k) j s = Good-at k j s
+
+  pub Good-at-prop :
+      (k j : ℕ) (s : L op (𝔾c op) (lawc op) (suc zero) (Y k) j) → IsProp (Good-at k j s)
+  unfolding run start_of start advance assembled D₁ NN Good-at
+  Good-at-prop zero j s = Good-prop C s.0 s.1
+  Good-at-prop (suc k) j s = Good-at-prop k j s
+
+  abbrev pub GY : (k j : ℕ) → Type ℓ
+  GY k j = (s : L op (𝔾c op) (lawc op) (suc zero) (Y k) j) × Good-at k j s
+
+  -- Rows of NN k are good skeleta, through skel.
+  unfoldable pub goodθ : (k m : ℕ) (u : L op (𝔾c op) (lawc op) (suc (suc k)) (NN k) m)
+      → unfold D₁ in
+        Good-at k (up op (𝔾c op) (lawc op) m (suc k)) (skel op (𝔾c op) (lawc op) (suc k) (NN k) m u)
+  unfolding run start_of start advance assembled D₁ NN Good-at up skel
+  goodθ zero m u = λ t. subst E₁ (restriction₁ op C.Ob E₀ u.0 t) (u.1 t)
+  goodθ (suc k) m u = goodθ k (suc m) u.0
+
+  unfoldable pub θ : (k m : ℕ)
+      → L op (𝔾c op) (lawc op) (suc (suc k)) (NN k) m
+      → GY k (up op (𝔾c op) (lawc op) m (suc k))
+  unfolding Good-at D₁
+  θ k m u = (skel op (𝔾c op) (lawc op) (suc k) (NN k) m u, goodθ k m u)
+
+  pub θ-equiv : (k m : ℕ) → IsEquiv (θ k m)
+  unfolding run start_of start advance assembled D₁ NN Good-at up skel goodθ θ Σ_cong_equiv_snd
+      Π_equiv subst_equiv
+  θ-equiv zero m =
+      (Σ_cong_equiv_snd λ x. Π_equiv λ t. subst_equiv E₁ (restriction₁ op C.Ob E₀ x t)).1
+  θ-equiv (suc k) m =
+      comp-IsEquiv (λ u. u.0) (θ k (suc m))
+        (proj-equiv λ x. Π_contr λ t. unit-contr op (𝔾c op) (lawc op)) (θ-equiv k (suc m))
+
+  -- Totals of NN k are good skeleta, through skel₁.
+  abbrev pub good₂ :
+      unfold run start_of start advance assembled in
+      (b : M op (𝔾c op) (lawc op) (suc zero) (C.Ob, E₀)) → E₁ b → Good C b.0 b.1
+  unfolding run start_of start advance assembled
+  good₂ b p t =
+      subst (λ t'. C.comp (b.1 (t' ∘ e12)) (b.1 (t' ∘ e01)) ≡ b.1 (t' ∘ e02))
+        (tag-diag (suc (suc zero)) t) p
+
+  unfoldable pub goodΘ : (k : ℕ) (σ : Top op (𝔾c op) (lawc op) (suc (suc k)) (NN k))
+      → unfold run D₁ in
+        Good-at k (up op (𝔾c op) (lawc op) zero k) (skel₁ op (𝔾c op) (lawc op) k (NN k) σ)
+  unfolding run start_of start advance assembled D₁ NN Good-at up Top skel skel₁
+  goodΘ zero σ = good₂ σ.0 σ.1
+  goodΘ (suc k) σ = goodθ k zero σ.0
+
+  unfoldable pub Θ : (k : ℕ)
+      → Top op (𝔾c op) (lawc op) (suc (suc k)) (NN k)
+      → GY k (up op (𝔾c op) (lawc op) zero k)
+  unfolding run D₁ Good-at
+  Θ k σ = (skel₁ op (𝔾c op) (lawc op) k (NN k) σ, goodΘ k σ)
+
+  pub Θ-equiv : (k : ℕ) → IsEquiv (Θ k)
+  unfolding run start_of start advance assembled D₁ NN Good-at up Top skel skel₁ goodΘ θ Θ
+      Σ_cong_equiv_snd
+  Θ-equiv zero =
+      (Σ_cong_equiv_snd λ b. iso_to_equiv record {
+        fun = good₂ b;
+        inv = λ g. g id;
+        rinv = λ g. Good-prop C b.0 b.1 _ g;
+        linv = λ p. C.hom-set _ _ _ _ _ p;
+      }).1
+  Θ-equiv (suc k) =
+      comp-IsEquiv (λ u. u.0) (θ k zero) (proj-equiv λ x. unit-contr op (𝔾c op) (lawc op))
+        (θ-equiv k zero)
+
+  -- ── The Segal condition at height 2
+
+  -- A good skeleton on two vertices is an edge.
+  pub GS₁-equiv : GS C (suc zero) ≃ Edge C
+  GS₁-equiv =
+      comp_equiv
+        (iso_to_equiv record {
+          fun = λ z. (z.0, (z.1, z.2));
+          inv = λ z. (z.0, z.1.0, z.1.1);
+          rinv = λ z. refl;
+          linv = λ z. refl;
+        })
+        (Σ_cong_equiv_snd {B = λ u. (e : (l : Tag (suc zero) (suc zero)) → H C u l) × Good C u e}
+          λ u. iso_to_equiv record {
+            fun = λ eg. eg.0 id;
+            inv = λ h.
+                (λ l. subst (H C u) (tag-diag (suc zero) l) h, λ t. absurd (tag-over (suc zero) t));
+            rinv = λ h.
+                ap (λ q. subst (H C u) q h) (tags-set _ _ _ _ (tag-diag (suc zero) id) refl)
+                ∙ subst_refl (H C u) {x = id} h;
+            linv =
+                λ eg. Σ_prop_path (λ e. Good-prop C u e) λ i l. apd eg.0 (tag-diag (suc zero) l) i;
+          })
+
+  abbrev flat : (j : ℕ)
+      → ((s : (u : Tag zero j → C.Ob) × ((l : Tag (suc zero) j) → H C u l)) × Good C s.0 s.1)
+      → GS C j
+  flat j z = (z.0.0, z.0.1, z.1)
+
+  flat-equiv : (j : ℕ) → IsEquiv (flat j)
+  flat-equiv j =
+      (iso_to_equiv
+        record { fun = flat j; inv = λ z. ((z.0, z.1), z.2); rinv = λ z. refl; linv = λ z. refl }).1
+
+  -- The décalage target of the run at height 2, from that of good skeleta.
+  post₀ : DecS C zero → (e : Edge C) × ((τ : Edge C) × (e.0 ν₁ ≡ τ.0 (ν₀ zero)))
+  unfolding GS₁-equiv comp_iso Σ_cong_equiv_snd
+  post₀ d = (d.0, (GS₁-equiv.0 d.1.0, d.1.1))
+
+  post₀-equiv : IsEquiv post₀
+  unfolding post₀ comp_iso Σ_over Σ_cong_equiv_snd Σ_cong_equiv_fst GS₁-equiv
+  post₀-equiv = IsEquiv-htpy (λ d. E.0 d) post₀ (λ d. refl) E.1
+    where
+      E : DecS C zero ≃ ((e : Edge C) × ((τ : Edge C) × (e.0 ν₁ ≡ τ.0 (ν₀ zero))))
+      E =
+          Σ_cong_equiv_snd λ e.
+            Σ_over (λ τ. e.0 ν₁ ≡ τ.0 (ν₀ zero)) GS₁-equiv λ s. id_equiv (e.0 ν₁ ≡ s.0 (ν₀ zero))
+
+  -- The Segal condition at height 2.
+  pub N1-zero : unfold run in IsEquiv (seg op zero (NN zero))
+  unfolding post₀ run start_of start advance assembled D₁ NN Top goodΘ Θ Good-at seg edge₀₁ face
+      skel₁ skel tgt vtx₀ vrowD d₀ v₀ᵍ up comp_iso Σ_cong_equiv_snd GS₁-equiv
+  N1-zero =
+      IsEquiv-htpy (λ σ. post₀ (φ C zero (ε₀₁ zero) refl (flat (suc (suc zero)) (Θ zero σ))))
+        (seg op zero (NN zero))
+        (λ σ i. (edge₀₁ op zero (NN zero) σ,
+          (face op (𝔾c op) (lawc op) zero (NN zero) (d₀ op zero zero) σ,
+          sym (seg-path₀ op (NN zero) σ) i)))
+        (comp-IsEquiv (Θ zero) (λ g. post₀ (φ C zero (ε₀₁ zero) refl (flat (suc (suc zero)) g)))
+          (Θ-equiv zero)
+          (comp-IsEquiv (flat (suc (suc zero))) (λ g. post₀ (φ C zero (ε₀₁ zero) refl g))
+            (flat-equiv (suc (suc zero)))
+            (comp-IsEquiv (φ C zero (ε₀₁ zero) refl) post₀ (core₀₁ C zero) post₀-equiv)))
+
+  -- ── The décalage of good skeleta seen from NN k (mirror recursion)
+  --
+  -- Every definition below satisfies X (suc k) m ≡ X k (suc m) by
+  -- conversion, so statements about them reduce to k = 0, where they are
+  -- statements about N 1 and literal tags.
+
+  abbrev pub restrY : (k m : ℕ)
+      → L op (𝔾c op) (lawc op) (suc zero) (Y k) (up op (𝔾c op) (lawc op) (suc m) k)
+      → L op (𝔾c op) (lawc op) (suc zero) (Y k) (up op (𝔾c op) (lawc op) m k)
+  unfolding run start_of start advance assembled
+  restrY k m s = (λ u. s.0 (δY op k m ∘ u), λ l. s.1 (δY op k m ∘ l))
+
+  unfoldable pub good-restr :
+      (k m : ℕ) (s : L op (𝔾c op) (lawc op) (suc zero) (Y k) (up op (𝔾c op) (lawc op) (suc m) k))
+      → Good-at k (up op (𝔾c op) (lawc op) (suc m) k) s
+      → Good-at k (up op (𝔾c op) (lawc op) m k) (restrY k m s)
+  unfolding run start_of start advance assembled D₁ NN Good-at up lift₁ d₀
+  good-restr zero m s g = λ t. g (δY op zero m ∘ t)
+  good-restr (suc k) m s g = good-restr k (suc m) s g
+
+  unfoldable pub DecY : (k j : ℕ) → Type ℓ
+  unfolding run start_of start advance assembled Top tgt
+  DecY k j =
+      (e : Top op (𝔾c op) (lawc op) (suc zero) (Y k)) × ((S : GY k j) × (e.0 ν₁
+          ≡ S.0.0 (ν₀ (suc j))))
+
+  unfoldable pub φY :
+      (k m : ℕ) → GY k (up op (𝔾c op) (lawc op) (suc m) k) → DecY k (up op (𝔾c op) (lawc op) m k)
+  unfolding run start_of start advance assembled Top DecY
+  φY k m S = ((λ v. S.0.0 (ε₀₁ (up op (𝔾c op) (lawc op) (suc m) k) ∘ v),
+        S.0.1 (ε₀₁ (up op (𝔾c op) (lawc op) (suc m) k))),
+      ((restrY k m S.0, good-restr k m S.0 S.1), ap S.0.0 (cY op k m)))
+
+  postY : (m : ℕ) → DecS C (suc m) → DecY zero m
+  unfolding run start_of start advance assembled Top D₁ NN Good-at up DecY
+  postY m d = (d.0, (((d.1.0.0, d.1.0.1), d.1.0.2), d.1.1))
+
+  postY-equiv : (m : ℕ) → IsEquiv (postY m)
+  unfolding postY run start_of start advance assembled Top D₁ NN Good-at up DecY
+  postY-equiv m =
+      (iso_to_equiv record {
+        fun = postY m;
+        inv = λ d. (d.0, ((d.1.0.0.0, d.1.0.0.1, d.1.0.1), d.1.1));
+        rinv = λ d. refl;
+        linv = λ d. refl;
+      }).1
+
+  pub φY-equiv : (k m : ℕ) → IsEquiv (φY k m)
+  unfolding φY postY run start_of start advance assembled Top D₁ NN Good-at up lift₁ d₀ good-restr
+      cY DecY
+  φY-equiv zero m =
+      IsEquiv-htpy (λ S. postY m (φ C (suc m) (ε₀₁ (suc m)) refl (flat (suc (suc (suc m))) S)))
+        (φY zero m) (λ S. refl)
+        (comp-IsEquiv (flat (suc (suc (suc m)))) (λ g. postY m (φ C (suc m) (ε₀₁ (suc m)) refl g))
+          (flat-equiv (suc (suc (suc m))))
+          (comp-IsEquiv (φ C (suc m) (ε₀₁ (suc m)) refl) (postY m) (core₀₁ C (suc m))
+            (postY-equiv m)))
+  φY-equiv (suc k) m = φY-equiv k (suc m)
+
+  -- ── The Segal condition at heights ≥ 3
+
+  -- The décalage target, re-read through Θ k.
+  unfoldable pub sh :
+      (k : ℕ) → unfold run in Dec op (suc k) (NN (suc k)) → DecY k (up op (𝔾c op) (lawc op) zero k)
+  unfolding run start_of start advance assembled Top D₁ NN Good-at up DecY Θ tgt vtx₀ skel₁
+  sh k d = (d.0, (Θ k d.1.0, d.1.1 ∙ VCt op k (NN k) zero d.1.0.0))
+
+  pub sh-equiv : (k : ℕ) → unfold run in IsEquiv (sh k)
+  unfolding sh run start_of start advance assembled Top D₁ NN Good-at up DecY Θ tgt vtx₀ skel₁
+      Σ_over Σ_cong_equiv_snd Σ_cong_equiv_fst comp_iso
+  sh-equiv k = IsEquiv-htpy (λ d. E.0 d) (sh k) (λ d. refl) E.1
+    where
+      E : unfold run in Dec op (suc k) (NN (suc k)) ≃ DecY k (up op (𝔾c op) (lawc op) zero k)
+      E = Σ_cong_equiv_snd λ e.
+          Σ_over (λ S. e.0 ν₁ ≡ S.0.0 (ν₀ (suc (up op (𝔾c op) (lawc op) zero k)))) (Θ k, Θ-equiv k)
+            λ τ. (λ p. p ∙ VCt op k (NN k) zero τ.0, post-∙-equiv (VCt op k (NN k) zero τ.0))
+
+  -- The square: sh ∘ seg ∼ φY ∘ Θ.
+  pub square : (k : ℕ) (σ : Top op (𝔾c op) (lawc op) (suc (suc (suc k))) (NN (suc k)))
+      → unfold run NN up D₁ Good-at in
+        sh k (seg op (suc k) (NN (suc k)) σ) ≡ φY k zero (Θ (suc k) σ)
+  unfolding sh φY run start_of start advance assembled Top D₁ NN Good-at up DecY Θ tgt vtx₀ skel₁
+      seg seg-path edge₀₁ face skel VCt d₀ SPg VCg sf restriction-at cY
+  square k σ = λ i. (edge₀₁ op (suc k) (NN (suc k)) σ,
+      fib-path
+        (λ (S : GY k (up op (𝔾c op) (lawc op) zero k)).
+          S.0.0 (ν₀ (suc (up op (𝔾c op) (lawc op) zero k))))
+        ((skel op (𝔾c op) (lawc op) k (NN k).0 (suc zero) σ.0.0).0
+          (ε₀₁ (up op (𝔾c op) (lawc op) (suc zero) k) ∘ ν₁))
+        (Σ_prop_path (Good-at-prop k (up op (𝔾c op) (lawc op) zero k))
+          {u = Θ k (face op (𝔾c op) (lawc op) (suc k) (NN (suc k)) (d₀ op (suc k) zero) σ)}
+          {v = (restrY k zero (skel₁ op (𝔾c op) (lawc op) (suc k) (NN (suc k)) σ),
+            good-restr k zero (skel₁ op (𝔾c op) (lawc op) (suc k) (NN (suc k)) σ)
+              (goodΘ (suc k) σ))}
+          (sf op k (NN k).0 (d₀ op (suc k) zero) σ.0.0
+            ∙ restriction-at op (Y k).0 (Y k).1
+                (skel op (𝔾c op) (lawc op) k (NN k).0 (suc zero) σ.0.0) (δY op k zero)))
+        (seg-path op (suc k) (NN (suc k)) σ ∙ VCt op k (NN k) zero (τ₀ op k zero (NN (suc k)) σ.0))
+        (ap (skel op (𝔾c op) (lawc op) k (NN k).0 (suc zero) σ.0.0).0 (cY op k zero))
+        (ap
+            (λ r.
+              (seg-path op (suc k) (NN (suc k)) σ
+                ∙ VCt op k (NN k) zero (τ₀ op k zero (NN (suc k)) σ.0))
+              ∙ (ap (λ s. s.0 (ν₀ (suc (up op (𝔾c op) (lawc op) zero k))))
+                    (sf op k (NN k).0 (d₀ op (suc k) zero) σ.0.0)
+                  ∙ r))
+            (∙_refl refl)
+          ∙ ap
+              (λ r.
+                (seg-path op (suc k) (NN (suc k)) σ
+                  ∙ VCt op k (NN k) zero (τ₀ op k zero (NN (suc k)) σ.0))
+                ∙ r)
+              (∙_refl (
+                ap (λ s. s.0 (ν₀ (suc (up op (𝔾c op) (lawc op) zero k))))
+                  (sf op k (NN k).0 (d₀ op (suc k) zero) σ.0.0)))
+          ∙ EQ op k zero (NN (suc k)) σ.0)
+        i)
+
+  pub N1-suc : (k : ℕ) → unfold run in IsEquiv (seg op (suc k) (NN (suc k)))
+  unfolding run NN up D₁ Good-at
+  N1-suc k =
+      cancel-left (sh k, sh-equiv k) (seg op (suc k) (NN (suc k)))
+        (IsEquiv-htpy (λ σ. φY k zero (Θ (suc k) σ)) (λ σ. sh k (seg op (suc k) (NN (suc k)) σ))
+          (λ σ. sym (square k σ))
+          (comp-IsEquiv (Θ (suc k)) (φY k zero) (Θ-equiv (suc k)) (φY-equiv k zero)))
+
+  -- The nerve of a precategory is semi-Segal.
+  pub N1 : IsSemiSegal op nerve
+  unfolding IsSemiSegal nerve N run start_of start
+  N1 zero = N1-zero
+  N1 (suc k) = N1-suc k
+
+  -- ── The 2-truncation: edges are morphisms
+
+  abbrev pub HomP : C.Ob × C.Ob → Type ℓ
+  HomP p = C.Hom p.0 p.1
+
+  -- Edges of the 2-truncation are morphisms, along the vertex comparison.
+  pub e₁ :
+      unfold X₂ as-Tr₂ nerve N NN run start_of start in
+      (x y : C.Ob) → A₁ (X₂ op nerve) x y ≃ C.Hom x y
+  unfolding X₂ as-Tr₂ nerve N NN run start_of start vertices₁ ordering
+  e₁ x y = subst_equiv HomP ((equiv_to_iso (vertices₁ C.Ob)).rinv (x, y))
+
+  pub A₂-prop :
+      unfold X₂ as-Tr₂ nerve N NN run start_of start in
+      (x y z : C.Ob) (f : A₁ (X₂ op nerve) x y) (h : A₁ (X₂ op nerve) x z)
+      (g : A₁ (X₂ op nerve) y z)
+      → IsProp (A₂ (X₂ op nerve) x y z f h g)
+  unfolding X₂ as-Tr₂ nerve N NN run start_of start advance assembled
+  A₂-prop x y z f h g = C.hom-set _ _ _ _
+
+  -- The statement that the triangles of the 2-truncation are the
+  -- composition equations along e₁ (proved below as `triangles-hold`).
+  unfoldable pub Triangles : Type ℓ
+  unfolding X₂ as-Tr₂ nerve N NN run start_of start
+  Triangles =
+      (x y z : C.Ob) (f : A₁ (X₂ op nerve) x y) (h : A₁ (X₂ op nerve) x z)
+      (g : A₁ (X₂ op nerve) y z)
+      → (A₂ (X₂ op nerve) x y z f h g → Tri C x y z ((e₁ x y).0 f) ((e₁ x z).0 h) ((e₁ y z).0 g))
+        × (Tri C x y z ((e₁ x y).0 f) ((e₁ x z).0 h) ((e₁ y z).0 g) → A₂ (X₂ op nerve) x y z f h g)
+
+  -- ── The triangles of the 2-truncation
+  --
+  -- The inverse of edges₂ goes through Sections.extend, which does not
+  -- unfold. So a triangle β is read as edges₂.inv β, and edges₂ forward
+  -- (which computes, `fwd`) brings it back to β along rinv. Forward, the
+  -- edges are transported along `back`, which e₁ undoes by the half-adjoint
+  -- coherence (`e₁-back`), and they sit at the literal tags of the ordering,
+  -- which are moved to e01, e02, e12 along tag paths (`lit-std`; the vertex
+  -- matchings are paths in a set, so they follow).
+
+  -- e₁ undoes the transport along `back`.
+  pub e₁-back :
+      unfold X₂ as-Tr₂ nerve N NN run start_of start vertices₁ ordering in
+      (b : Tag zero (suc zero) → C.Ob) (q : E₀ b)
+      → (e₁ (b v₀) (b ν₁)).0 ((back (vertices₁ C.Ob) E₀ b).0 q) ≡ q
+  unfolding X₂ as-Tr₂ nerve N NN run start_of start vertices₁ ordering back subst_equiv e₁
+  e₁-back b q = equiv-coh-subst (vertices₁ C.Ob) HomP b q
+
+  -- The literal vertex and edge tags of the ordering.
+  abbrev pub tv : Fin (suc (suc (suc zero))) → Tag zero (suc (suc zero))
+  unfolding ordering
+  tv j = tag {p = zero} {t = suc (suc zero)} j
+
+  abbrev pub te : Fin (suc (suc (suc zero))) → Tag (suc zero) (suc (suc zero))
+  unfolding ordering
+  te j = tag {p = suc zero} {t = suc (suc zero)} j
+
+  te-paths :
+      unfold ordering in
+      (te first ≡ e01) × ((te (next first) ≡ e02) × (te (next (next first)) ≡ e12))
+  unfolding ordering
+  te-paths = (tag-path _ _ refl, (tag-path _ _ refl, tag-path _ _ refl))
+
+  -- Triangles of C with their vertices.
+  abbrev pub T₃ : Type ℓ
+  T₃ = (x : C.Ob) × (y : C.Ob) × (z : C.Ob) × C.Hom x y × C.Hom x z × C.Hom y z
+
+  abbrev pub TriT : T₃ → Type ℓ
+  TriT τ = C.comp τ.5 τ.3 ≡ τ.4
+
+  -- Triangle shapes: three edges of the 2-simplex, with their vertices
+  -- matched by paths.
+  abbrev pub Sh : Type 0
+  Sh =
+      (abc : Tag (suc zero) (suc (suc zero))
+        × (Tag (suc zero) (suc (suc zero)) × Tag (suc zero) (suc (suc zero))))
+      × ((abc.1.0 ∘ v₀ ≡ abc.0 ∘ v₀)
+          × ((abc.1.1 ∘ v₀ ≡ abc.0 ∘ ν₁) × (abc.1.0 ∘ ν₁ ≡ abc.1.1 ∘ ν₁)))
+
+  pub sh-path : (s s' : Sh) → s.0 ≡ s'.0 → s ≡ s'
+  sh-path s s' q =
+      Σ_prop_path (λ abc. ×_prop (tags-set _ _ _ _) (×_prop (tags-set _ _ _ _) (tags-set _ _ _ _)))
+        q
+
+  mod _ (u : Tag zero (suc (suc zero)) → C.Ob)
+      (e : (l : Tag (suc zero) (suc (suc zero))) → H C u l) where
+    abbrev pub HP₂ : Tag zero (suc (suc zero)) × Tag zero (suc (suc zero)) → Type ℓ
+    HP₂ p = C.Hom (u p.0) (u p.1)
+
+    -- A triangle of C from a shape, its edges transported to the matched
+    -- vertices.
+    abbrev pub ψg : Sh → T₃
+    ψg s = (u (s.0.0 ∘ v₀), u (s.0.0 ∘ ν₁), u (s.0.1.1 ∘ ν₁), e s.0.0,
+        subst HP₂ (λ i. (s.1.0 i, s.1.1.1 i)) (e s.0.1.0),
+        subst HP₂ (λ i. (s.1.1.0 i, s.0.1.1 ∘ ν₁)) (e s.0.1.1))
+
+    pub lit-eq :
+        unfold ordering in
+        ψg ((te first, (te (next first), te (next (next first)))), (refl, (refl, refl)))
+        ≡ (u (tv first), u (tv (next first)), u (tv (next (next first))), e (te first),
+            e (te (next first)), e (te (next (next first))))
+    unfolding ordering
+    lit-eq = λ i. (u (tv first), u (tv (next first)), u (tv (next (next first))), e (te first),
+        subst_refl HP₂ (e (te (next first))) i, subst_refl HP₂ (e (te (next (next first)))) i)
+
+    pub std-eq :
+        ψg ((e01, (e02, e12)), (refl, (refl, refl)))
+        ≡ (u (e01 ∘ v₀), u (e01 ∘ ν₁), u (e12 ∘ ν₁), e e01, e e02, e e12)
+    std-eq = λ i. (u (e01 ∘ v₀), u (e01 ∘ ν₁), u (e12 ∘ ν₁), e e01, subst_refl HP₂ (e e02) i,
+        subst_refl HP₂ (e e12) i)
+
+    pub lit-std :
+        unfold ordering in
+        ◌≡◌ {A = T₃}
+          (u (tv first), u (tv (next first)), u (tv (next (next first))), e (te first),
+            e (te (next first)), e (te (next (next first))))
+          (u (e01 ∘ v₀), u (e01 ∘ ν₁), u (e12 ∘ ν₁), e e01, e e02, e e12)
+    unfolding ordering
+    lit-std =
+        sym lit-eq
+        ∙ (ap ψg (
+              sh-path ((te first, (te (next first), te (next (next first)))), (refl, (refl, refl)))
+                ((e01, (e02, e12)), (refl, (refl, refl)))
+                λ i. (te-paths.0 i, (te-paths.1.0 i, te-paths.1.1 i)))
+            ∙ std-eq)
+
+  -- edges₂ forward, at a list of the 2-truncation.
+  abbrev pub B₂N : Type ℓ
+  B₂N = B₂ (C.Ob, λ b. E₀ ((equiv_to_iso (vertices₁ C.Ob)).inv b))
+
+  pub fwd :
+      unfold ordering vertices₁ in
+      (w : L₁ C.Ob E₀)
+      → ◌≡◌ {A = B₂N} ((edges₂ C.Ob E₀).0 w) (w.0 (tv first), w.0 (tv (next first)),
+          w.0 (tv (next (next first))),
+          (back (vertices₁ C.Ob) E₀ λ v. w.0 (te first ∘ v)).0 (w.1 (te first)),
+          (back (vertices₁ C.Ob) E₀ λ v. w.0 (te (next first) ∘ v)).0 (w.1 (te (next first))),
+          (back (vertices₁ C.Ob) E₀ λ v. w.0 (te (next (next first)) ∘ v)).0
+            (w.1 (te (next (next first)))))
+  unfolding edges₂ flatten₂ Σ_over Σ_cong_equiv_snd Σ_cong_equiv_fst comp_iso triangle-vertices
+      edge-values ×_equiv vertices₁ ordering
+  fwd w = refl
+
+  -- A triangle of the 2-truncation, with its edges read as morphisms.
+  abbrev pub χ : unfold X₂ as-Tr₂ nerve N NN run start_of start vertices₁ ordering in B₂N → T₃
+  unfolding X₂ as-Tr₂ nerve N NN run start_of start vertices₁ ordering
+  χ β = (β.0, β.1, β.2, (e₁ β.0 β.1).0 β.3, (e₁ β.0 β.2).0 β.4, (e₁ β.1 β.2).0 β.5)
+
+  -- A list of the 2-truncation as a triangle of C, at e01, e02, e12.
+  abbrev pub ψ : L₁ C.Ob E₀ → T₃
+  ψ w = (w.0 (e01 ∘ v₀), w.0 (e01 ∘ ν₁), w.0 (e12 ∘ ν₁), w.1 e01, w.1 e02, w.1 e12)
+
+  pub χψ : (w : L₁ C.Ob E₀)
+      → unfold X₂ as-Tr₂ nerve N NN run start_of start vertices₁ ordering in
+        χ ((edges₂ C.Ob E₀).0 w) ≡ ψ w
+  unfolding X₂ as-Tr₂ nerve N NN run start_of start vertices₁ ordering
+  χψ w =
+      (λ i. χ (fwd w i))
+      ∙ ((λ i. (w.0 (tv first), w.0 (tv (next first)), w.0 (tv (next (next first))),
+            e₁-back (λ v. w.0 (te first ∘ v)) (w.1 (te first)) i,
+            e₁-back (λ v. w.0 (te (next first) ∘ v)) (w.1 (te (next first))) i,
+            e₁-back (λ v. w.0 (te (next (next first)) ∘ v)) (w.1 (te (next (next first)))) i))
+          ∙ lit-std w.0 w.1)
+
+  -- The triangles of the 2-truncation are the composition equations.
+  pub triangles-hold : Triangles
+  unfolding X₂ as-Tr₂ nerve N NN run start_of start Triangles vertices₁
+  triangles-hold x y z f h g =
+      (λ a. subst TriT (ap χ (I.rinv β)) (subst TriT (sym (χψ (I.inv β))) a),
+        λ t. subst TriT (χψ (I.inv β)) (subst TriT (sym (ap χ (I.rinv β))) t))
+    where
+      I : Iso (L₁ C.Ob E₀) B₂N
+      I = equiv_to_iso (edges₂ C.Ob E₀)
+
+      β : B₂N
+      β = (x, y, z, f, h, g)
+
+  -- ── Completeness of the nerve is univalence
+
+  mod _ (U : Units C) where
+    pub N2 :
+        unfold X₂ as-Tr₂ nerve N NN run start_of start in
+        (IsComplete op nerve → Univalent C U) × (Univalent C U → IsComplete op nerve)
+    unfolding X₂ as-Tr₂ nerve N NN run start_of start Triangles
+    N2 = (λ c. (complete↔univalent C U).0 ((T.0) c), λ u. T.1 ((complete↔univalent C U).1 u))
+      where
+        T :
+            unfold X₂ as-Tr₂ nerve N NN run start_of start in
+            (IsComplete₂ C.Ob (A₁ (X₂ op nerve)) (A₂ (X₂ op nerve))
+              → IsComplete₂ C.Ob C.Hom (Tri C))
+            × (IsComplete₂ C.Ob C.Hom (Tri C)
+                → IsComplete₂ C.Ob (A₁ (X₂ op nerve)) (A₂ (X₂ op nerve)))
+        T =
+            complete-transfer C.Ob (A₁ (X₂ op nerve)) C.Hom (A₂ (X₂ op nerve)) (Tri C) e₁ A₂-prop
+              (Tri-prop C) triangles-hold

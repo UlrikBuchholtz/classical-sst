@@ -1,0 +1,84 @@
+-- sst.Tags.Columns — whole column tags. A tag T(p, t)
+-- selects bits of shape p from bits of shape t, together with the
+-- triangular tuple of test proofs. Composition is function composition, so
+-- associativity and both unit laws hold by conversion.
+
+from std.Bool use Bool, false, true
+from std.Nat use suc, zero, ℕ
+from std.Path use refl, ◌≡◌
+
+-- Shape n has n+1 vertices. No empty product.
+abbrev pub Bits : ℕ → Type 0
+Bits zero = Bool
+Bits (suc n) = Bool × Bits n
+
+abbrev pub Column : Type 0
+Column = ℕ → Bool
+
+abbrev pub Test : Type 0
+Test = Bool → Column → Column → Bool
+
+abbrev pub Row : (n : ℕ) → Test → Column → (ℕ → Bits n) → Type 0
+Row zero R c x = R false c x ≡ true
+Row (suc n) R c x = (R false c (λ a. (x a).0) ≡ true) × Row n R c λ a. (x a).1
+
+abbrev pub Checks : (n : ℕ) → Test → (ℕ → Bits n) → Type 0
+Checks zero R x = R true x x ≡ true
+Checks (suc n) R x =
+    (R true (λ a. (x a).0) (λ a. (x a).0) ≡ true)
+    × Row n R (λ a. (x a).0) (λ a. (x a).1)
+    × Checks n R λ a. (x a).1
+
+pub record Tag (p t : ℕ) : Type 0 where
+  pub bits : Bits t → Bits p
+  pub tests : (R : Test) (x : ℕ → Bits t) → Checks t R x → Checks p R λ a. bits (x a)
+
+abbrev pub id : {p : ℕ} → Tag p p
+id = record { bits = λ v. v; tests = λ R x h. h }
+
+infixr 10 ◌∘◌
+abbrev pub ◌∘◌ : {p q t : ℕ} → Tag q t → Tag p q → Tag p t
+f ∘ g = record {
+  bits = λ v. g.bits (f.bits v);
+  tests = λ R x h. g.tests R (λ a. f.bits (x a)) (f.tests R x h);
+}
+
+pub assoc : {p q r t : ℕ} (f : Tag r t) (g : Tag q r) (h : Tag p q) → (f ∘ g) ∘ h ≡ f ∘ (g ∘ h)
+assoc f g h = refl
+
+pub left : {p t : ℕ} (f : Tag p t) → id ∘ f ≡ f
+left f = refl
+
+pub right : {p t : ℕ} (f : Tag p t) → f ∘ id ≡ f
+right f = refl
+
+-- Select weak-pair proofs in row order, including the diagonal.
+abbrev pub edge02 : Tag 1 2
+edge02 = record { bits = λ v. (v.0, v.1.1); tests = λ R x h. (h.0, h.1.1, h.2.2) }
+
+abbrev pub face013 : Tag 2 3
+face013 = record {
+  bits = λ v. (v.0, (v.1.0, v.1.1.1));
+  tests = λ R x h. (h.0, (h.1.0, h.1.1.1), (h.2.0, h.2.1.1, h.2.2.2));
+}
+
+abbrev pub face023 : Tag 2 3
+face023 = record {
+  bits = λ v. (v.0, (v.1.1.0, v.1.1.1));
+  tests = λ R x h. (h.0, (h.1.1.0, h.1.1.1), (h.2.2.0, h.2.2.1, h.2.2.2));
+}
+
+abbrev pub edge03 : Tag 1 3
+edge03 = record { bits = λ v. (v.0, v.1.1.1); tests = λ R x h. (h.0, h.1.1.1, h.2.2.2) }
+
+-- A dependent slot must work on the entire tag, not only on bits.
+mod _ (D : Tag 1 3 → Type 0) (v : (b : Tag 1 3) → D b) where
+  pub via013 : D edge03
+  via013 = v (face013 ∘ edge02)
+
+  pub via023 : D edge03
+  via023 = v (face023 ∘ edge02)
+
+  pub agree : via013 ≡ via023
+  unfolding via013 via023
+  agree = refl

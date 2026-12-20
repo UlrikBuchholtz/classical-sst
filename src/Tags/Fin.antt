@@ -1,0 +1,104 @@
+-- sst.Tags.Fin — finite ordinals as an inductive family, their Boolean
+-- order `≺`, increasing maps and finite universal tests.
+-- std.Nat's `Fin` is a Σ-type of a number and a bound; the inductive one
+-- lets literal indices compute by matching.
+
+from std.Bool use Bool, Bool-set, false, false≢true, true, ◌&&◌
+from std.Equiv use Iso
+use std.Nat
+from std.Nat use
+    Fin-val_path, le_of_suc-le-suc, not-suc-le-zero, suc, suc-le-suc, zero, zero-le, ℕ, ◌<◌
+from std.Path use ap, refl, ◌≡◌
+
+pub data Fin : ℕ → Type 0 where
+  first : {n : ℕ} → Fin (suc n)
+  next : {n : ℕ} → Fin n → Fin (suc n)
+
+-- Shape n has n+1 vertices.
+abbrev pub Ix : ℕ → Type 0
+Ix n = Fin (suc n)
+
+infix 50 ◌≺◌
+abbrev pub ◌≺◌ : {n : ℕ} → Fin n → Fin n → Bool
+first ≺ first = false
+first ≺ next j = true
+next i ≺ first = false
+next i ≺ next j = i ≺ j
+
+abbrev pub Increasing : {m n : ℕ} → (Fin m → Fin n) → Type 0
+Increasing {m} f = (i j : Fin m) → (i ≺ j) ≡ true → (f i ≺ f j) ≡ true
+
+-- Equality to true is a proposition.
+pub true-prop : {b : Bool} (x y : b ≡ true) → x ≡ y
+true-prop x y = Bool-set _ _ x y
+
+pub inc-prop : {m n : ℕ} (f : Fin m → Fin n) (a b : Increasing f) → a ≡ b
+inc-prop f a b = λ k i j q. true-prop (a i j q) (b i j q) k
+
+pub both : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+both true b p q = q
+both false b p q = absurd (false≢true p)
+
+pub split : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+split true b q = (refl, q)
+split false b q = absurd (false≢true q)
+
+-- A finite universal test, also used on finite ordinals.
+pub record All (A : Type 0) : Type 0 where
+  pub run : (A → Bool) → Bool
+  pub intro : (f : A → Bool) → ((x : A) → f x ≡ true) → run f ≡ true
+  pub out : (f : A → Bool) → run f ≡ true → (x : A) → f x ≡ true
+
+abbrev pub bools : All Bool
+bools = record {
+  run = λ f. f false && f true;
+  intro = λ f h. both (f false) (f true) (h false) (h true);
+  out = λ f q. elim [
+    | false ↦ (split (f false) (f true) q).0
+    | true ↦ (split (f false) (f true) q).1
+  ];
+}
+
+pub fins-out : {n : ℕ} (A : All (Fin n)) (f : Fin (suc n) → Bool)
+    → (f first && A.run λ i. f (next i)) ≡ true
+    → (x : Fin (suc n)) → f x ≡ true
+fins-out A f q first = (split _ _ q).0
+fins-out A f q (next i) = A.out (λ j. f (next j)) (split _ _ q).1 i
+
+-- Decide strict increase by running the finite pair test.
+abbrev pub fins : (n : ℕ) → All (Fin n)
+fins zero = record { run = λ f. true; intro = λ f h. refl; out = λ f q i. elim i [ ] }
+fins (suc n) = record {
+  run = λ f. f first && (fins n).run λ i. f (next i);
+  intro = λ f h. both _ _ (h first) ((fins n).intro (λ i. f (next i)) λ i. h (next i));
+  out = fins-out (fins n);
+}
+
+-- The inductive Fin agrees with std.Nat's Σ-type of a bounded number.
+to-std : {n : ℕ} → Fin n → std.Nat.Fin n
+to-std first = (zero, suc-le-suc zero-le)
+to-std (next i) = (suc (to-std i).0, suc-le-suc (to-std i).1)
+
+from-std : (n i : ℕ) → i < n → Fin n
+from-std zero i h = absurd (not-suc-le-zero h)
+from-std (suc n) zero h = first
+from-std (suc n) (suc i) h = next (from-std n i (le_of_suc-le-suc h))
+
+from-to : {n : ℕ} (x : Fin n) → from-std n (to-std x).0 (to-std x).1 ≡ x
+unfolding to-std from-std
+from-to first = refl
+from-to (next i) = ap next (from-to i)
+
+to-from-val : (n i : ℕ) (h : i < n) → (to-std (from-std n i h)).0 ≡ i
+unfolding to-std from-std
+to-from-val zero i h = absurd (not-suc-le-zero h)
+to-from-val (suc n) zero h = refl
+to-from-val (suc n) (suc i) h = ap suc (to-from-val n i (le_of_suc-le-suc h))
+
+pub Fin-iso : {n : ℕ} → Iso (Fin n) (std.Nat.Fin n)
+Fin-iso {n} = record {
+  fun = to-std;
+  inv = λ z. from-std n z.0 z.1;
+  rinv = λ z. Fin-val_path (to-from-val n z.0 z.1);
+  linv = from-to;
+}

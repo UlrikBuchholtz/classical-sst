@@ -1,0 +1,157 @@
+-- Forget the displays, retaining the row comparison at every height.
+from sst.Cat.ColumnsGrades use grades
+from sst.Cat.ColumnsStart use line
+from sst.Cat.ColumnsStep use Link, Slots, carry, coordinates, first, pair, projection, skip
+from sst.Cat.Displayed use displayed, displayed-laws, displayed_run
+from sst.Cat.Refinement use empty
+from sst.Cat.Simplices use SST, Top, face
+from sst.Cat.Universe use qs, universe
+from sst.Placement.Iteration use Stage, columns, columns-laws, columns_run, run
+from sst.Placement.Refinement use double, evens, part, rows
+from sst.Placement.State use Bank
+from sst.Placement.Step use advance, assembled, masks, shift
+from sst.Placement.Supply use Operation
+from sst.Placement.Vertex use start, start_of
+from std.Equiv use id_equiv, ◌≃◌
+from std.Nat use suc, zero, ℕ
+from std.Path use PathP, ap, refl, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} (op : Operation {ℓ}) where
+  abbrev pub D : ℕ → Stage {ℓ}
+  D n = displayed_run op (suc (double n))
+
+  abbrev pub C : ℕ → Stage {ℓ}
+  C n = columns_run op n
+
+  unfoldable pub g : (n : ℕ) → evens (D n).grades ≡ (C n).grades
+  unfolding run
+  g zero = grades
+  g (suc n) = λ i. shift (g n i)
+
+  abbrev pub Comparison : (n : ℕ) → (D n).H → Type (ℓ + 2)
+  Comparison n X =
+      (Y : (C n).H) × Link (evens (D n).grades) (C n).grades (g n)
+        (part (D n).grades double ((D n).at X)) ((C n).at Y)
+
+  abbrev pub initial : (X : (D zero).H) → Comparison zero X
+  unfolding run g
+  initial X = (X.0,
+      skip (displayed suc) (displayed-laws suc) op ((displayed_run op zero).at X.0) X.1
+        (empty op zero zero) (columns suc) grades ((C zero).at X.0)
+        (((C zero).at X.0).system.Θ, λ t. t, line op X.0))
+
+  abbrev pub step :
+      (n : ℕ) (X : (D (suc n)).H) → unfold run in Comparison n X.0.0 → Comparison (suc n) X
+  unfolding run g
+  step n X u = ((u.0,
+        carry (D n).grades (D n).laws op ((D n).at X.0.0) X.0.1 (C n).grades (C n).laws (g n)
+          ((C n).at u.0) u.1 1),
+      pair (D n).grades (D n).laws op ((D n).at X.0.0) X.0.1 (C n).grades (C n).laws (g n)
+        ((C n).at u.0) u.1 X.1 (empty op (suc n) zero))
+
+  unfoldable pub compare : (n : ℕ) (X : (D n).H) → Comparison n X
+  unfolding run g
+  compare zero X = initial X
+  compare (suc n) X = step n X (compare n X.0.0)
+
+  abbrev pub base : (n : ℕ) → (D n).H → (C n).H
+  base n X = (compare n X).0
+
+  pub drop : (n : ℕ) (X : (D (suc n)).H) → unfold run in (base (suc n) X).0 ≡ base n X.0.0
+  unfolding run g compare
+  drop n X = refl
+
+  -- The first display product is empty. Subsequent pairs carry the
+  -- base family along this bank, with all its restrictions.
+  abbrev pub bank : (n : ℕ) (X : (D n).H) (i : 𝕀) → Bank {ℓ} (masks (g n i))
+  bank n X i = ((compare n X).1.2 i).0
+
+  pub lists : (X : (D zero).H) (m : ℕ)
+      → unfold run advance assembled start_of start g compare in
+        PathP
+          (λ i. (bank zero X i).L m ≃ ((g zero i).P m → X.0))
+          (rows
+            (displayed suc)
+            (displayed-laws suc)
+            ((displayed_run op zero).at X.0)
+            X.1 op double
+            (empty op zero zero)
+            m)
+          (id_equiv ((g zero 1).P m → X.0))
+  unfolding run advance assembled start_of start g compare
+  lists X m i =
+      projection (displayed suc) (displayed-laws suc) op ((displayed_run op zero).at X.0) X.1
+        (empty op zero zero) (columns suc) grades ((C zero).at X.0)
+        (((C zero).at X.0).system.Θ, λ t. t, line op X.0) m i
+
+  abbrev pub family :
+      (n : ℕ) (X : (D (suc n)).H) (i : 𝕀) → unfold run in (bank n X.0.0 i).L zero → Type ℓ
+  unfolding run
+  family n X i = coe 0 i (j. (bank n X.0.0 j).L zero → Type ℓ) X.0.1
+
+  pub extension :
+      (n : ℕ) (X : (D (suc n)).H) → unfold run in base (suc n) X ≡ (base n X.0.0, family n X 1)
+  unfolding run g compare
+  extension n X = refl
+
+  pub slots : (n : ℕ) (X : (D (suc n)).H) (m : ℕ)
+      → unfold run advance assembled compare g in
+        PathP
+          (λ i. (bank (suc n) X i).L m ≃ Slots (g n i) (bank n X.0.0 i) (family n X i) m)
+          (first
+            (D n).grades
+            (D n).laws
+            op
+            ((D n).at X.0.0)
+            X.0.1
+            (C n).grades
+            (C n).laws
+            (g n)
+            ((C n).at (base n X.0.0))
+            (compare n X.0.0).1
+            X.1
+            (empty op (suc n) zero)
+            m)
+          (id_equiv (Slots (g n 1) (bank n X.0.0 1) (family n X 1) m))
+  unfolding run advance assembled g compare
+  slots n X m i =
+      coordinates (D n).grades (D n).laws op ((D n).at X.0.0) X.0.1 (C n).grades (C n).laws (g n)
+        ((C n).at (base n X.0.0)) (compare n X.0.0).1 X.1 (empty op (suc n) zero) m i
+
+  -- The two consecutive families, with their codimension-one faces.
+  -- On the displayed side the boundary drops the empty display product
+  -- before reading its base slot. On the right this is Simplices.face.
+  abbrev pub total : (n : ℕ) (X : (D (suc n)).H) (i : 𝕀) → Type ℓ
+  unfolding run
+  total n X i = (x : (bank n X.0.0 i).L zero) × family n X i x
+
+  pub faces : (n : ℕ) (X : (D (suc (suc n))).H)
+      → unfold run advance assembled g compare Top face in
+        PathP
+          (λ i. (g n i).T zero (suc zero) → total (suc n) X i → total n X.0.0 i)
+          (λ s z. ((bank n X.0.0.0.0 0).F {d = zero} {m = suc zero} s z.0.0.0, z.0.0.1 s))
+          (face op (columns suc) (columns-laws suc) n (base (suc (suc n)) X))
+  unfolding run advance assembled g compare Top face
+  faces n X i s z = let u = (slots n X.0.0 zero i).0 z.0 in ((bank n X.0.0.0.0 i).F s u.0, u.1 s)
+
+  -- Forgetting displays also works with arbitrary (non-strict) links.
+  pub forget : SST op (displayed suc) (displayed-laws suc) → SST op (columns suc) (columns-laws suc)
+  unfolding run compare g
+  forget X = (λ n. base n (X.0 (suc (double n))),
+      λ n. ap (base n) ((λ i. (X.1 (double (suc n)) i).0) ∙ X.1 (suc (double n))))
+
+mod _ {ℓ} (op : Operation {ℓ + 1}) where
+  abbrev pub point : (n : ℕ) → (C op n).H
+  point n = base op n (universe op (suc (double n)))
+
+  pub point-drop : (n : ℕ) → unfold run in (point (suc n)).0 ≡ point n
+  unfolding run compare g universe qs
+  point-drop n = refl
+
+  unfoldable pub universe-sst : SST op (columns suc) (columns-laws suc)
+  unfolding run compare g universe qs
+  universe-sst = (point, λ n. refl)
+
+  pub vertices : unfold run in point zero ≡ Type ℓ
+  unfolding run compare g universe qs
+  vertices = refl

@@ -1,0 +1,342 @@
+-- sst.Base.Orbit — the orbit comparison and
+-- Sojakova–van Doorn–Rijke's Thm 5.1 (LICS 2020), through the interchange.
+--
+-- Data: a diagram D, a family A n x over its stages, and fibre maps
+-- a n x : A n x → A (n+1) (m x). L is the total diagram, L_n = Σ x, A n x.
+-- The orbit of x : D_n is A n x → A (n+1) (m x) → …, written `Orbit n x`; it
+-- is defined by peeling off the first step, so that the orbit of m x is the
+-- shift of the orbit of x by definition. Its colimit is `O n x`.
+--
+-- The comparison goes through L', L'_n = Σ x, O n x, whose transitions shift
+-- the orbit colimits (descent data, as in sst.Base.Flattening):
+-- * `orbit-interchange`: Φ : colim L → colim L' (each fibre point at the
+--   start of its orbit) is an equivalence, i.e. colim_n Σ_x A_n(x) ≃
+--   colim_n Σ_x colim_k A_{n+k}(m^k x). Proof through the array
+--   E n k = Σ x, A_{n+k}(m^k x) (below), with no path algebra: every
+--   homotopy is refl on constructors;
+-- * if every orbit colimit is contractible, then L'_n ≃ D_n, so
+--   colim L' ≃ colim D (`L'-equiv`), giving `orbit-comparison`;
+-- * with flattening, SvDR's Thm 5.1 (`colim-Σ`).
+
+from sst.Base.ColimitFacts use IsEquiv-htpy, SeqColim-map, SeqColim-map-equiv
+from sst.Base.Flattening use fam, flattening-equiv
+from sst.Base.Interchange use zigzag-equiv, zz-even, zz-f, ι₀-equiv
+from sst.Base.Sequential use SeqColim, SeqColim-htpy, SeqDiagram, glue, ι
+from std.Equiv use IsContr, IsEquiv, comp_equiv, comp_iso, iso_to_equiv, ◌≃◌
+from std.Nat use suc, zero, ℕ
+from std.Path use PathP, refl, refl_∙, sym, sym_∙, ∙_refl, ∙_sym, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} (D : SeqDiagram {ℓ}) (A : (n : ℕ) → D.obj n → Type ℓ)
+    (a : (n : ℕ) (x : D.obj n) → A n x → A (suc n) (D.map n x)) where
+  -- The total diagram L.
+  abbrev pub L : SeqDiagram {ℓ}
+  L = record { obj = λ n. (x : D.obj n) × A n x; map = λ n w. (D.map n w.0, a n w.0 w.1) }
+
+  -- The stages and maps of the orbit of x : D_n.
+  abbrev pub Ob : (n : ℕ) → D.obj n → ℕ → Type ℓ
+  Ob n x zero = A n x
+  Ob n x (suc k) = Ob (suc n) (D.map n x) k
+
+  abbrev pub mp : (n : ℕ) (x : D.obj n) (k : ℕ) → Ob n x k → Ob n x (suc k)
+  mp n x zero = a n x
+  mp n x (suc k) = mp (suc n) (D.map n x) k
+
+  abbrev pub Orbit : (n : ℕ) → D.obj n → SeqDiagram {ℓ}
+  Orbit n x = record { obj = Ob n x; map = mp n x }
+
+  abbrev pub O : (n : ℕ) → D.obj n → Type ℓ
+  O n x = SeqColim (Orbit n x)
+
+  -- Shifting an orbit colimit one step along the orbit (shift_out).
+  unfoldable pub so : (n : ℕ) (x : D.obj n) → O n x → O (suc n) (D.map n x)
+  so n x (ι k y) = ι k (mp n x k y)
+  so n x (glue k y i) = glue k (mp n x k y) i
+
+  -- The diagram of orbit colimits.
+  abbrev pub L' : SeqDiagram {ℓ}
+  L' = record { obj = λ n. (x : D.obj n) × O n x; map = λ n w. (D.map n w.0, so n w.0 w.1) }
+
+  -- Each fibre point at the start of its orbit.
+  unfoldable pub Φ : SeqColim L → SeqColim L'
+  unfolding so
+  Φ (ι n w) = ι n (w.0, ι zero w.1)
+  Φ (glue n w i) = glue n (w.0, ι zero w.1) i
+
+  -- The projections L_n → D_n and L'_n → D_n, and the comparison π.
+  unfoldable pub π : SeqColim L → SeqColim D
+  π = SeqColim-map {D = L} {E = D} (λ n w. w.0) λ n w. refl
+
+  pub π' : SeqColim L' → SeqColim D
+  π' = SeqColim-map {D = L'} {E = D} (λ n w. w.0) λ n w. refl
+
+  π'-Φ : (w : SeqColim L) → π' (Φ w) ≡ π w
+  unfolding π π' Φ SeqColim-map
+  π'-Φ (ι n w) = refl
+  π'-Φ (glue n w i) = refl
+
+  -- With contractible orbit colimits, L'_n ≃ D_n, so colim L' ≃ colim D.
+  mod _ (c : (n : ℕ) (x : D.obj n) → IsContr (O n x)) where
+    proj-equiv : (n : ℕ) → L'.obj n ≃ D.obj n
+    proj-equiv n = iso_to_equiv record {
+      fun = λ w. w.0;
+      inv = λ x. (x, (c n x).0);
+      rinv = λ x. refl;
+      linv = λ w i. (w.0, sym ((c n w.0).1 w.1) i);
+    }
+
+    pub L'-equiv : IsEquiv π'
+    unfolding π' proj-equiv
+    L'-equiv = SeqColim-map-equiv {D = L'} {E = D} proj-equiv λ n w. refl
+
+-- ── The orbit array and the interchange
+-- E n k = Σ (x : D_n), A_{n+k}(m^k x), with h along n, v along k, and the
+-- diagonal δ : E n (k+1) → E (n+1) k. All squares commute by definition.
+-- * Row k is the sequence (E n k)_n; the rows k and k+1 form the zigzag
+--   v, δ (δ ∘ v = h and v ∘ δ = h), so v is an equivalence of row colimits
+--   (`zigzag-equiv`), and row 0 (that is, L) is the colimit of the rows
+--   (`ι₀-equiv`).
+-- * Swapping the two colimits is an isomorphism whose round trips are refl
+--   on every constructor (`swap`).
+-- * Column colimits are the orbit colimits (`σ`), so the colimit of the
+--   columns is colim L'; along all this Φ becomes ι 0 followed by swap.
+mod _ {ℓ} (D : SeqDiagram {ℓ}) (A : (n : ℕ) → D.obj n → Type ℓ)
+    (a : (n : ℕ) (x : D.obj n) → A n x → A (suc n) (D.map n x)) where
+  abbrev E : ℕ → ℕ → Type ℓ
+  E n k = (x : D.obj n) × Ob D A a n x k
+
+  abbrev h : (n k : ℕ) → E n k → E (suc n) k
+  h n k e = (D.map n e.0, mp D A a n e.0 k e.1)
+
+  abbrev v : (n k : ℕ) → E n k → E n (suc k)
+  v n k e = (e.0, mp D A a n e.0 k e.1)
+
+  abbrev δ : (n k : ℕ) → E n (suc k) → E (suc n) k
+  δ n k e = (D.map n e.0, e.1)
+
+  abbrev R : ℕ → SeqDiagram {ℓ}
+  R k = zz-even (λ n. E n k) (λ n. E n (suc k)) (λ n. v n k) λ n. δ n k
+
+  abbrev C : ℕ → SeqDiagram {ℓ}
+  C n = record { obj = E n; map = v n }
+
+  -- The rows' colimits along v, and the columns' colimits along h.
+  unfoldable vmap : (k : ℕ) → SeqColim (R k) → SeqColim (R (suc k))
+  vmap k (ι n e) = ι n (v n k e)
+  vmap k (glue n e i) = glue n (v n k e) i
+
+  unfoldable hmap : (n : ℕ) → SeqColim (C n) → SeqColim (C (suc n))
+  hmap n (ι k e) = ι k (h n k e)
+  hmap n (glue k e j) = glue k (h n k e) j
+
+  abbrev RR : SeqDiagram {ℓ}
+  RR = record { obj = λ k. SeqColim (R k); map = vmap }
+
+  abbrev CC : SeqDiagram {ℓ}
+  CC = record { obj = λ n. SeqColim (C n); map = hmap }
+
+  vmap-equiv : (k : ℕ) → IsEquiv (vmap k)
+  unfolding vmap zz-f
+  vmap-equiv k =
+      IsEquiv-htpy (zz-f (λ n. E n k) (λ n. E n (suc k)) (λ n. v n k) λ n. δ n k) (vmap k)
+        (SeqColim-htpy _ _ (λ n e. refl) λ n e. refl_∙ _ ∙ sym (∙_refl _))
+        (zigzag-equiv (λ n. E n k) (λ n. E n (suc k)) (λ n. v n k) λ n. δ n k)
+
+  -- Swapping the colimits.
+  unfoldable sw : (k : ℕ) → SeqColim (R k) → SeqColim CC
+  unfolding hmap
+  sw k (ι n e) = ι n (ι k e)
+  sw k (glue n e i) = glue n (ι k e) i
+
+  unfoldable swg : (k : ℕ) (w : SeqColim (R k)) → sw k w ≡ sw (suc k) (vmap k w)
+  unfolding sw vmap hmap
+  swg k (ι n e) = λ j. ι n (glue k e j)
+  swg k (glue n e i) = λ j. glue n (glue k e j) i
+
+  unfoldable swap : SeqColim RR → SeqColim CC
+  swap (ι k w) = sw k w
+  swap (glue k w j) = swg k w j
+
+  unfoldable us : (n : ℕ) → SeqColim (C n) → SeqColim RR
+  unfolding vmap
+  us n (ι k e) = ι k (ι n e)
+  us n (glue k e j) = glue k (ι n e) j
+
+  unfoldable usg : (n : ℕ) (c : SeqColim (C n)) → us n c ≡ us (suc n) (hmap n c)
+  unfolding us vmap hmap
+  usg n (ι k e) = λ i. ι k (glue n e i)
+  usg n (glue k e j) = λ i. glue k (glue n e i) j
+
+  unfoldable unswap : SeqColim CC → SeqColim RR
+  unswap (ι n c) = us n c
+  unswap (glue n c i) = usg n c i
+
+  rt₁ : (k : ℕ) (w : SeqColim (R k)) → unswap (sw k w) ≡ ι k w
+  unfolding unswap sw us usg
+  rt₁ k (ι n e) = refl
+  rt₁ k (glue n e i) = refl
+
+  rt₂ : (k : ℕ) (w : SeqColim (R k))
+      → PathP (λ j. unswap (swg k w j) ≡ glue k w j) (rt₁ k w) (rt₁ (suc k) (vmap k w))
+  unfolding unswap sw us usg swg rt₁ vmap
+  rt₂ k (ι n e) = λ j _. glue k (ι n e) j
+  rt₂ k (glue n e i) = λ j _. glue k (glue n e i) j
+
+  unswap-swap : (w : SeqColim RR) → unswap (swap w) ≡ w
+  unfolding swap
+  unswap-swap (ι k w) = rt₁ k w
+  unswap-swap (glue k w j) = rt₂ k w j
+
+  tr₁ : (n : ℕ) (c : SeqColim (C n)) → swap (us n c) ≡ ι n c
+  unfolding swap us sw swg
+  tr₁ n (ι k e) = refl
+  tr₁ n (glue k e j) = refl
+
+  tr₂ : (n : ℕ) (c : SeqColim (C n))
+      → PathP (λ i. swap (usg n c i) ≡ glue n c i) (tr₁ n c) (tr₁ (suc n) (hmap n c))
+  unfolding swap us sw swg usg tr₁ hmap
+  tr₂ n (ι k e) = λ i _. glue n (ι k e) i
+  tr₂ n (glue k e j) = λ i _. glue n (glue k e j) i
+
+  swap-unswap : (c : SeqColim CC) → swap (unswap c) ≡ c
+  unfolding unswap
+  swap-unswap (ι n c) = tr₁ n c
+  swap-unswap (glue n c i) = tr₂ n c i
+
+  swap-equiv : IsEquiv swap
+  swap-equiv =
+      (iso_to_equiv record { fun = swap; inv = unswap; rinv = swap-unswap; linv = unswap-swap }).1
+
+  -- The columns' colimits are the orbit colimits.
+  unfoldable σ₀ : (n : ℕ) (x : D.obj n) → O D A a n x → SeqColim (C n)
+  σ₀ n x (ι k y) = ι k (x, y)
+  σ₀ n x (glue k y j) = glue k (x, y) j
+
+  unfoldable σg : (n : ℕ) (x : D.obj n) (z : O D A a n x)
+      → ◌≡◌ {A = SeqColim CC} (ι n (σ₀ n x z)) (ι (suc n) (σ₀ (suc n) (D.map n x) (so D A a n x z)))
+  unfolding σ₀ so hmap
+  σg n x (ι k y) = λ i. glue n (ι k (x, y)) i
+  σg n x (glue k y j) = λ i. glue n (glue k (x, y) j) i
+
+  unfoldable σ : SeqColim (L' D A a) → SeqColim CC
+  σ (ι n w) = ι n (σ₀ n w.0 w.1)
+  σ (glue n w i) = σg n w.0 w.1 i
+
+  unfoldable τ₀ : (n : ℕ) → SeqColim (C n) → (x : D.obj n) × O D A a n x
+  τ₀ n (ι k e) = (e.0, ι k e.1)
+  τ₀ n (glue k e j) = (e.0, glue k e.1 j)
+
+  unfoldable τg : (n : ℕ) (c : SeqColim (C n))
+      → ◌≡◌ {A = SeqColim (L' D A a)} (ι n (τ₀ n c)) (ι (suc n) (τ₀ (suc n) (hmap n c)))
+  unfolding τ₀ so hmap
+  τg n (ι k e) = λ i. glue n (e.0, ι k e.1) i
+  τg n (glue k e j) = λ i. glue n (e.0, glue k e.1 j) i
+
+  unfoldable τ : SeqColim CC → SeqColim (L' D A a)
+  τ (ι n c) = ι n (τ₀ n c)
+  τ (glue n c i) = τg n c i
+
+  τσ₁ : (n : ℕ) (x : D.obj n) (z : O D A a n x) → τ (ι n (σ₀ n x z)) ≡ ι n (x, z)
+  unfolding τ τ₀ σ₀
+  τσ₁ n x (ι k y) = refl
+  τσ₁ n x (glue k y j) = refl
+
+  τσ₂ : (n : ℕ) (x : D.obj n) (z : O D A a n x)
+      → PathP
+          (λ i. τ (σg n x z i) ≡ glue n (x, z) i)
+          (τσ₁ n x z)
+          (τσ₁ (suc n) (D.map n x) (so D A a n x z))
+  unfolding τ τ₀ σ₀ σg τg τσ₁ so
+  τσ₂ n x (ι k y) = λ i _. glue n (x, ι k y) i
+  τσ₂ n x (glue k y j) = λ i _. glue n (x, glue k y j) i
+
+  τ-σ : (w : SeqColim (L' D A a)) → τ (σ w) ≡ w
+  unfolding σ
+  τ-σ (ι n w) = τσ₁ n w.0 w.1
+  τ-σ (glue n w i) = τσ₂ n w.0 w.1 i
+
+  στ₁ : (n : ℕ) (c : SeqColim (C n)) → σ (τ (ι n c)) ≡ ι n c
+  unfolding σ τ τ₀ σ₀
+  στ₁ n (ι k e) = refl
+  στ₁ n (glue k e j) = refl
+
+  στ₂ : (n : ℕ) (c : SeqColim (C n))
+      → PathP (λ i. σ (τ (glue n c i)) ≡ glue n c i) (στ₁ n c) (στ₁ (suc n) (hmap n c))
+  unfolding σ τ τ₀ σ₀ σg τg στ₁ hmap
+  στ₂ n (ι k e) = λ i _. glue n (ι k e) i
+  στ₂ n (glue k e j) = λ i _. glue n (glue k e j) i
+
+  σ-τ : (c : SeqColim CC) → σ (τ c) ≡ c
+  σ-τ (ι n c) = στ₁ n c
+  σ-τ (glue n c i) = στ₂ n c i
+
+  τ-equiv : IsEquiv τ
+  τ-equiv = (iso_to_equiv record { fun = τ; inv = σ; rinv = τ-σ; linv = σ-τ }).1
+
+  -- Φ is τ ∘ swap ∘ ι 0.
+  Φ-factor : (w : SeqColim (L D A a)) → τ (swap (ι zero w)) ≡ Φ D A a w
+  unfolding τ swap sw τ₀ τg Φ
+  Φ-factor (ι n w) = refl
+  Φ-factor (glue n w i) = refl
+
+  pub Φ-equiv : IsEquiv (Φ D A a)
+  unfolding comp_iso
+  Φ-equiv =
+      IsEquiv-htpy (λ w. τ (swap (ι zero w))) (Φ D A a) Φ-factor
+        (comp_equiv (comp_equiv (ι zero, ι₀-equiv RR vmap-equiv) (swap, swap-equiv)) (τ, τ-equiv)).1
+
+-- The interchange: Φ is an equivalence, for all data at level ℓ.
+abbrev pub OrbitInterchange {ℓ} : Type (ℓ + 1)
+OrbitInterchange =
+    (D : SeqDiagram {ℓ}) (A : (n : ℕ) → D.obj n → Type ℓ)
+    (a : (n : ℕ) (x : D.obj n) → A n x → A (suc n) (D.map n x))
+    → IsEquiv (Φ D A a)
+
+pub orbit-interchange {ℓ} : OrbitInterchange {ℓ}
+orbit-interchange = Φ-equiv
+
+-- Orbit comparison: if every orbit colimit is
+-- contractible, then colim L → colim D is an equivalence.
+mod _ {ℓ} (D : SeqDiagram {ℓ}) (A : (n : ℕ) → D.obj n → Type ℓ)
+    (a : (n : ℕ) (x : D.obj n) → A n x → A (suc n) (D.map n x))
+    (c : (n : ℕ) (x : D.obj n) → IsContr (O D A a n x)) where
+  pub orbit-comparison : IsEquiv (π D A a)
+  unfolding π' comp_iso
+  orbit-comparison =
+      IsEquiv-htpy (λ w. π' D A a (Φ D A a w)) (π D A a) (π'-Φ D A a)
+        (comp_equiv (Φ D A a, Φ-equiv D A a) (π' D A a, L'-equiv D A a c)).1
+
+-- Shifting an orbit colimit is an equivalence (as `shift-equiv`, whose maps
+-- are not exported).
+mod _ {ℓ} (D : SeqDiagram {ℓ}) (A : (n : ℕ) → D.obj n → Type ℓ)
+    (a : (n : ℕ) (x : D.obj n) → A n x → A (suc n) (D.map n x)) where
+  si : (n : ℕ) (x : D.obj n) → O D A a (suc n) (D.map n x) → O D A a n x
+  si n x (ι k y) = ι (suc k) y
+  si n x (glue k y i) = glue (suc k) y i
+
+  so-si : (n : ℕ) (x : D.obj n) (z : O D A a (suc n) (D.map n x)) → so D A a n x (si n x z) ≡ z
+  unfolding si so
+  so-si n x =
+      SeqColim-htpy (λ z. so D A a n x (si n x z)) (λ z. z) (λ k y. sym λ i. glue k y i)
+        λ k y.
+          sym_∙ (λ i. glue k y i)
+          ∙ sym (∙_sym λ i. glue (suc k) (mp D A a (suc n) (D.map n x) k y) i)
+
+  si-so : (n : ℕ) (x : D.obj n) (z : O D A a n x) → si n x (so D A a n x z) ≡ z
+  unfolding si so
+  si-so n x =
+      SeqColim-htpy (λ z. si n x (so D A a n x z)) (λ z. z) (λ k y. sym λ i. glue k y i)
+        λ k y. sym_∙ (λ i. glue k y i) ∙ sym (∙_sym λ i. glue (suc k) (mp D A a n x k y) i)
+
+  pub so-equiv : (n : ℕ) (x : D.obj n) → O D A a n x ≃ O D A a (suc n) (D.map n x)
+  so-equiv n x =
+      iso_to_equiv record { fun = so D A a n x; inv = si n x; rinv = so-si n x; linv = si-so n x }
+
+  -- The family of orbit colimits over colim D (Sojakova–van Doorn–Rijke's B∞).
+  abbrev pub B∞ : SeqColim D → Type ℓ
+  B∞ = fam D (O D A a) so-equiv
+
+  -- Sojakova–van Doorn–Rijke, Thm 5.1, from the interchange and flattening:
+  -- colim_n Σ_x A_n(x) ≃ Σ (u : colim D), B∞(u).
+  pub colim-Σ : SeqColim (L D A a) ≃ ((u : SeqColim D) × B∞ u)
+  unfolding so-equiv
+  colim-Σ = comp_equiv (Φ D A a, Φ-equiv D A a) (flattening-equiv D (O D A a) so-equiv)
